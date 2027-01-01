@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+
+{% block title %}{{ worker_profile.full_name }} — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <!-- Breadcrumb -->
+        <nav aria-label="breadcrumb" class="mb-3">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="{% url 'services:home' %}" class="text-decoration-none">Home</a></li>
+                <li class="breadcrumb-item"><a href="{% url 'workers:list' %}" class="text-decoration-none">Find Workers</a></li>
+                <li class="breadcrumb-item active" aria-current="page">{{ worker_profile.full_name }}</li>
+            </ol>
+        </nav>
+
+        <!-- Profile Header Card -->
+        <div class="profile-header-card mb-4">
+            <div class="row align-items-center gy-4">
+                <div class="col-md-auto text-center text-md-start">
+                    {% if worker_profile.profile_picture %}
+                        <img
+                            src="{{ worker_profile.profile_picture.url }}"
+                            alt="{{ worker_profile.full_name }}"
+                            class="profile-avatar-lg"
+                        >
+                    {% else %}
+                        <div class="profile-avatar-placeholder profile-avatar-lg mx-auto mx-md-0" aria-hidden="true">
+                            {{ worker_profile.initials }}
+                        </div>
+                    {% endif %}
+                </div>
+
+                <div class="col-md">
+                    <div class="d-flex flex-wrap align-items-center justify-content-center justify-content-md-start gap-2 mb-2">
+                        <h1 class="profile-name mb-0">{{ worker_profile.full_name }}</h1>
+                        {% if worker_profile.is_available %}
+                            <span class="availability-pill availability-available">
+                                <span class="status-dot"></span>Available
+                            </span>
+                        {% else %}
+                            <span class="availability-pill availability-unavailable">
+                                <span class="status-dot"></span>Unavailable
+                            </span>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center justify-content-center justify-content-md-start gap-3 text-muted small">
+                        <span class="fw-semibold text-primary">
+                            <i class="bi bi-briefcase me-1"></i>
+                            {% if worker_profile.profession %}
+                                {{ worker_profile.get_profession_display }}
+                            {% else %}
+                                Profession not set
+                            {% endif %}
+                        </span>
+
+                        {% if worker_profile.city or worker_profile.area_locality %}
+                        <span>
+                            <i class="bi bi-geo-alt me-1"></i>
+                            {% if worker_profile.area_locality %}{{ worker_profile.area_locality }}{% endif %}{% if worker_profile.area_locality and worker_profile.city %}, {% endif %}{% if worker_profile.city %}{{ worker_profile.city }}{% endif %}
+                        </span>
+                        {% endif %}
+
+                        {% if worker_profile.years_of_experience is not None %}
+                        <span>
+                            <i class="bi bi-award me-1"></i>
+                            {{ worker_profile.years_of_experience }}
+                            year{{ worker_profile.years_of_experience|pluralize }} experience
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                {% if is_owner %}
+                <div class="col-md-auto">
+                    <div class="d-flex flex-wrap justify-content-center justify-content-md-end gap-2">
+                        <form method="post" action="{% url 'workers:toggle_availability' worker_profile.pk %}">
+                            {% csrf_token %}
+                            {% if worker_profile.is_available %}
+                                <input type="hidden" name="availability_status" value="unavailable">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                    <i class="bi bi-pause-circle me-1"></i>Set Unavailable
+                                </button>
+                            {% else %}
+                                <input type="hidden" name="availability_status" value="available">
+                                <button type="submit" class="btn btn-outline-success btn-sm karmiq-subtle-btn">
+                                    <i class="bi bi-check-circle me-1"></i>Set Available
+                                </button>
+                            {% endif %}
+                        </form>
+
+                        <a href="{% url 'workers:profile_edit' worker_profile.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                            <i class="bi bi-pencil-square me-1"></i>Edit Profile
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <!-- Left Main Column -->
+            <div class="col-lg-8">
+                {% if is_owner %}
+                <!-- Profile Completion Card (Owner Only) -->
+                <div class="dashboard-card mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h2 class="dashboard-card-title mb-0">
+                            <i class="bi bi-check2-square text-primary me-2"></i>Profile Completion
+                        </h2>
+                        <span class="fw-bold text-primary">{{ completion.percentage }}%</span>
+                    </div>
+                    <div class="progress karmiq-progress mb-2" role="progressbar" aria-valuenow="{{ completion.percentage }}" aria-valuemin="0" aria-valuemax="100">
+                        <div class="progress-bar bg-primary" style="width: {{ completion.percentage }}%;"></div>
+                    </div>
+                    {% if completion.missing %}
+                        <p class="small text-muted mb-0">
+                            <strong>{{ completion.completed }}/{{ completion.total }}</strong> complete.
+                            Add these to finish your profile:
+                            <span class="text-dark">{{ completion.missing|join:", " }}</span>.
+                        </p>
+                    {% else %}
+                        <p class="small text-success fw-medium mb-0">
+                            <i class="bi bi-check-circle-fill me-1"></i>
+                            All 12 profile fields are complete.
+                        </p>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                <!-- About / Description -->
+                <div class="dashboard-card mb-4">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-file-text text-primary me-2"></i>About
+                    </h2>
+                    {% if worker_profile.description %}
+                        <p class="profile-description mb-0">{{ worker_profile.description|linebreaksbr }}</p>
+                    {% else %}
+                        <p class="text-muted small mb-0">
+                            {% if is_owner %}
+                                Add a short introduction about your work, experience, and services.
+                            {% else %}
+                                No description added yet.
+                            {% endif %}
+                        </p>
+                    {% endif %}
+                </div>
+
+                <!-- Skills -->
+                <div class="dashboard-card mb-4">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-stars text-primary me-2"></i>Skills
+                    </h2>
+                    {% if worker_profile.skill_list %}
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for skill in worker_profile.skill_list %}
+                                <span class="info-chip">{{ skill }}</span>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="text-muted small mb-0">No skills listed yet.</p>
+                    {% endif %}
+                </div>
+
+                <!-- Languages -->
+                <div class="dashboard-card">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-translate text-primary me-2"></i>Languages Known
+                    </h2>
+                    {% if worker_profile.language_list %}
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for language in worker_profile.language_list %}
+                                <span class="info-chip info-chip-soft">{{ language }}</span>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="text-muted small mb-0">No languages listed yet.</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Right Sidebar -->
+            <div class="col-lg-4">
+                <!-- Contact & Location Details -->
+                <div class="dashboard-card mb-4">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-person-lines-fill text-primary me-2"></i>Contact &amp; Details
+                    </h2>
+                    <dl class="mb-0 small">
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Phone Number</dt>
+                            <dd class="fw-semibold text-dark mb-0">{{ worker_profile.phone_number|default:"Not provided" }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Email Address</dt>
+                            <dd class="fw-medium text-dark mb-0 text-break">{{ worker_profile.email|default:"Not provided" }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Profession</dt>
+                            <dd class="fw-medium text-dark mb-0">
+                                {% if worker_profile.profession %}
+                                    {{ worker_profile.get_profession_display }}
+                                {% else %}
+                                    Not specified
+                                {% endif %}
+                            </dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Experience</dt>
+                            <dd class="fw-medium text-dark mb-0">
+                                {% if worker_profile.years_of_experience is not None %}
+                                    {{ worker_profile.years_of_experience }} year{{ worker_profile.years_of_experience|pluralize }}
+                                {% else %}
+                                    Not specified
+                                {% endif %}
+                            </dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">City</dt>
+                            <dd class="fw-medium text-dark mb-0">{{ worker_profile.city|default:"Not specified" }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Area / Locality</dt>
+                            <dd class="fw-medium text-dark mb-0">{{ worker_profile.area_locality|default:"Not specified" }}</dd>
+                        </div>
+                        <div class="profile-detail-row border-0 pb-0">
+                            <dt class="text-muted">Availability</dt>
+                            <dd class="fw-semibold mb-0 {% if worker_profile.is_available %}text-success{% else %}text-secondary{% endif %}">
+                                {{ worker_profile.get_availability_status_display }}
+                            </dd>
+                        </div>
+                    </dl>
+                </div>
+
+                <!-- Navigation Card -->
+                <div class="dashboard-card">
+                    <div class="d-grid gap-2">
+                        {% if is_owner %}
+                            <a href="{% url 'accounts:worker_dashboard' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                <i class="bi bi-speedometer2 me-1"></i>Back to Dashboard
+                            </a>
+                        {% endif %}
+                        <a href="{% url 'workers:list' %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                            <i class="bi bi-arrow-left me-1"></i>Browse All Workers
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Work Portfolio Section -->
+        <div class="dashboard-card mt-4" id="portfolio">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-images text-primary me-2"></i>Work Portfolio
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        Completed projects showcased by {{ worker_profile.full_name }}.
+                    </p>
+                </div>
+                {% if is_owner %}
+                    <a href="{% url 'workers:portfolio_create' %}" class="btn btn-primary btn-karmiq-primary btn-sm flex-shrink-0">
+                        <i class="bi bi-plus-lg me-1"></i>Add New Project
+                    </a>
+                {% endif %}
+            </div>
+
+            {% if portfolio_projects %}
+            <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+                {% for project in portfolio_projects %}
+                <div class="col">
+                    <div class="portfolio-card h-100 d-flex flex-column">
+                        <a href="{% url 'workers:portfolio_detail' project.pk %}" class="portfolio-card-img-wrap">
+                            <img src="{{ project.cover_image.url }}" alt="{{ project.title }}" class="portfolio-card-img">
+                            <span class="portfolio-photo-count">
+                                <i class="bi bi-images me-1"></i>{{ project.total_images_count }}
+                            </span>
+                        </a>
+                        <div class="portfolio-card-body d-flex flex-column flex-grow-1">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <span class="info-chip info-chip-xs">{{ project.get_category_display }}</span>
+                                <span class="small text-muted">{{ project.completion_date|date:"M Y" }}</span>
+                            </div>
+                            <h3 class="portfolio-card-title mb-1">{{ project.title }}</h3>
+                            <div class="small text-muted mb-2">
+                                <i class="bi bi-geo-alt me-1"></i>{{ project.location }}
+                            </div>
+                            <p class="portfolio-card-text mb-3">{{ project.description|truncatewords:20 }}</p>
+                            <div class="d-flex flex-wrap gap-2 mt-auto">
+                                <a href="{% url 'workers:portfolio_detail' project.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-grow-1">
+                                    View Gallery
+                                </a>
+                                {% if is_owner %}
+                                    <a href="{% url 'workers:portfolio_edit' project.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                        Edit
+                                    </a>
+                                    <a href="{% url 'workers:portfolio_delete' project.pk %}" class="btn btn-outline-danger btn-sm karmiq-subtle-btn">
+                                        Delete
+                                    </a>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="portfolio-empty-state text-center">
+                <div class="icon-chip accent-slate mx-auto mb-3">
+                    <i class="bi bi-images"></i>
+                </div>
+                <h3 class="mini-info-title mb-1">No projects uploaded yet</h3>
+                <p class="text-muted small mb-0">
+                    {% if is_owner %}
+                        Share photos of your completed work to build trust with customers.
+                    {% else %}
+                        {{ worker_profile.full_name }} has not added any portfolio projects yet.
+                    {% endif %}
+                </p>
+                {% if is_owner %}
+                    <a href="{% url 'workers:portfolio_create' %}" class="btn btn-primary btn-karmiq-primary btn-sm mt-3">
+                        <i class="bi bi-plus-lg me-1"></i>Add Your First Project
+                    </a>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_edit %}Edit Project{% else %}Add New Project{% endif %} — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-9">
+                <!-- Header -->
+                <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                    <div>
+                        <span class="section-badge mb-2">
+                            <i class="bi bi-images me-1"></i>Work Portfolio
+                        </span>
+                        <h1 class="dashboard-title mb-1">
+                            {% if is_edit %}Edit Portfolio Project{% else %}Add New Project{% endif %}
+                        </h1>
+                        <p class="text-muted small mb-0">
+                            Showcase your completed work with clear details and photos.
+                        </p>
+                    </div>
+                    <a href="{% url 'accounts:worker_dashboard' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+                        <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+                    </a>
+                </div>
+
+                {% if form.non_field_errors %}
+                <div class="alert alert-danger karmiq-alert mb-4" role="alert">
+                    {% for error in form.non_field_errors %}
+                        <div>{{ error }}</div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <form method="post" enctype="multipart/form-data" novalidate class="dashboard-card mb-4">
+                    {% csrf_token %}
+
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-card-text text-primary me-2"></i>Project Details
+                    </h2>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-12">
+                            <label for="{{ form.title.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.title.label }}
+                            </label>
+                            {{ form.title }}
+                            {% for error in form.title.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="{{ form.category.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.category.label }}
+                            </label>
+                            {{ form.category }}
+                            {% for error in form.category.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="{{ form.location.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.location.label }}
+                            </label>
+                            {{ form.location }}
+                            {% for error in form.location.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="{{ form.completion_date.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.completion_date.label }}
+                            </label>
+                            {{ form.completion_date }}
+                            {% for error in form.completion_date.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-12">
+                            <label for="{{ form.description.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.description.label }}
+                            </label>
+                            {{ form.description }}
+                            {% for error in form.description.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4 border-subtle">
+
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-camera text-primary me-2"></i>Project Photos
+                    </h2>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-12">
+                            <label for="{{ form.cover_image.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.cover_image.label }}
+                            </label>
+                            {% if is_edit and project.cover_image %}
+                            <div class="mb-2">
+                                <img
+                                    src="{{ project.cover_image.url }}"
+                                    alt="{{ project.title }}"
+                                    class="portfolio-edit-thumb rounded-3 border"
+                                >
+                            </div>
+                            {% endif %}
+                            {{ form.cover_image }}
+                            <div class="form-text">Main image shown on cards. Accepted: JPG, JPEG, PNG, WEBP (max 5 MB).</div>
+                            {% for error in form.cover_image.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-12">
+                            <label for="{{ form.additional_images.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.additional_images.label }}
+                                <span class="text-muted fw-normal small">(optional)</span>
+                            </label>
+                            {{ form.additional_images }}
+                            <div class="form-text">
+                                Select multiple images at once (up to 10 images, max 5 MB each, JPG/PNG/WEBP).
+                            </div>
+                            {% for error in form.additional_images.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 justify-content-end pt-2">
+                        {% if is_edit %}
+                            <a href="{% url 'workers:portfolio_detail' project.pk %}" class="btn btn-outline-secondary karmiq-subtle-btn">
+                                Cancel
+                            </a>
+                            <button type="submit" class="btn btn-primary btn-karmiq-primary">
+                                <i class="bi bi-check2 me-1"></i>Save Changes
+                            </button>
+                        {% else %}
+                            <a href="{% url 'accounts:worker_dashboard' %}" class="btn btn-outline-secondary karmiq-subtle-btn">
+                                Cancel
+                            </a>
+                            <button type="submit" class="btn btn-primary btn-karmiq-primary">
+                                <i class="bi bi-plus-lg me-1"></i>Add Project
+                            </button>
+                        {% endif %}
+                    </div>
+                </form>
+
+                {% if is_edit and gallery_images %}
+                <div class="dashboard-card">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-collection text-primary me-2"></i>Current Gallery Images
+                    </h2>
+                    <div class="row row-cols-2 row-cols-md-4 g-3">
+                        {% for img in gallery_images %}
+                        <div class="col">
+                            <div class="gallery-manage-item">
+                                <img src="{{ img.image.url }}" alt="Project image" class="gallery-manage-img">
+                                <form method="post" action="{% url 'workers:portfolio_image_delete' project.pk img.pk %}" class="mt-2">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100 karmiq-subtle-btn">
+                                        <i class="bi bi-trash3 me-1"></i>Remove
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

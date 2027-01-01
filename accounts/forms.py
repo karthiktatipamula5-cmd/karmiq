@@ -6,6 +6,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from workers.models import WorkerProfile
+
 from .models import UserProfile
 
 User = get_user_model()
@@ -141,6 +143,8 @@ class RegistrationForm(forms.Form):
                 phone_number=phone_number,
                 account_type=account_type,
             )
+            if account_type == UserProfile.AccountType.WORKER:
+                WorkerProfile.objects.create(user=user)
 
         return user
 

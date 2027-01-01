@@ -56,35 +56,154 @@
             <!-- Next Steps -->
             <div class="col-lg-7">
                 <div class="dashboard-card h-100">
-                    <h2 class="dashboard-card-title mb-3">
-                        <i class="bi bi-list-check text-primary me-2"></i>Worker Workspace
-                    </h2>
-                    <p class="text-muted small mb-4">
-                        Your worker account is active. The features below will be added in upcoming MVP phases:
-                    </p>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <h2 class="dashboard-card-title mb-0">
+                            <i class="bi bi-list-check text-primary me-2"></i>Worker Profile
+                        </h2>
+                        {% if worker_profile.is_available %}
+                            <span class="availability-pill availability-available">
+                                <span class="status-dot"></span>Available
+                            </span>
+                        {% else %}
+                            <span class="availability-pill availability-unavailable">
+                                <span class="status-dot"></span>Unavailable
+                            </span>
+                        {% endif %}
+                    </div>
+
+                    <!-- Profile Completion Bar -->
+                    <div class="completion-box mb-4">
+                        <div class="d-flex justify-content-between align-items-center small mb-2">
+                            <span class="fw-semibold text-dark">Profile Completion</span>
+                            <span class="fw-bold text-primary">{{ completion.percentage }}%</span>
+                        </div>
+                        <div class="progress karmiq-progress" role="progressbar" aria-valuenow="{{ completion.percentage }}" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar bg-primary" style="width: {{ completion.percentage }}%;"></div>
+                        </div>
+                        <div class="small text-muted mt-2">
+                            {% if completion.missing %}
+                                {{ completion.completed }} of {{ completion.total }} fields complete.
+                                Next to add: {{ completion.missing|slice:":3"|join:", " }}{% if completion.missing|length > 3 %}, ...{% endif %}
+                            {% else %}
+                                Your worker profile is 100% complete!
+                            {% endif %}
+                        </div>
+                    </div>
+
                     <div class="row g-3">
                         <div class="col-sm-6">
                             <div class="mini-info-card h-100">
                                 <i class="bi bi-person-lines-fill text-primary fs-5 mb-2 d-inline-block"></i>
-                                <h3 class="mini-info-title mb-1">Trade Profile</h3>
-                                <p class="mini-info-text mb-0">Add your trade category, skills, experience, and service area.</p>
+                                <h3 class="mini-info-title mb-1">Public Profile</h3>
+                                <p class="mini-info-text mb-3">Preview how customers see your skills, experience, and contact details.</p>
+                                <a href="{% url 'workers:profile_detail' worker_profile.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                    View Profile
+                                </a>
                             </div>
                         </div>
                         <div class="col-sm-6">
                             <div class="mini-info-card h-100">
-                                <i class="bi bi-inbox text-primary fs-5 mb-2 d-inline-block"></i>
-                                <h3 class="mini-info-title mb-1">Customer Requests</h3>
-                                <p class="mini-info-text mb-0">View and respond to service inquiries from customers.</p>
+                                <i class="bi bi-pencil-square text-primary fs-5 mb-2 d-inline-block"></i>
+                                <h3 class="mini-info-title mb-1">Update Details</h3>
+                                <p class="mini-info-text mb-3">Edit your photo, profession, skills, location, and bio.</p>
+                                <a href="{% url 'workers:profile_edit' worker_profile.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                    Edit Profile
+                                </a>
                             </div>
                         </div>
                     </div>
-                    <div class="mt-4">
+
+                    <div class="mt-4 d-flex flex-wrap align-items-center gap-2">
+                        <form method="post" action="{% url 'workers:toggle_availability' worker_profile.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="dashboard">
+                            {% if worker_profile.is_available %}
+                                <input type="hidden" name="availability_status" value="unavailable">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                    <i class="bi bi-pause-circle me-1"></i>Mark Unavailable
+                                </button>
+                            {% else %}
+                                <input type="hidden" name="availability_status" value="available">
+                                <button type="submit" class="btn btn-outline-success btn-sm karmiq-subtle-btn">
+                                    <i class="bi bi-check-circle me-1"></i>Mark Available
+                                </button>
+                            {% endif %}
+                        </form>
                         <a href="{% url 'services:home' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
                             <i class="bi bi-house me-1"></i>Back to Homepage
                         </a>
                     </div>
                 </div>
             </div>
+        </div>
+
+        <!-- My Portfolio Section -->
+        <div class="dashboard-card mt-4" id="my-portfolio">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-images text-primary me-2"></i>My Portfolio
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        Showcase your completed projects and photos on your public worker profile.
+                    </p>
+                </div>
+                <a href="{% url 'workers:portfolio_create' %}" class="btn btn-primary btn-karmiq-primary btn-sm flex-shrink-0">
+                    <i class="bi bi-plus-lg me-1"></i>Add New Project
+                </a>
+            </div>
+
+            {% if portfolio_projects %}
+            <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+                {% for project in portfolio_projects %}
+                <div class="col">
+                    <div class="portfolio-card h-100 d-flex flex-column">
+                        <a href="{% url 'workers:portfolio_detail' project.pk %}" class="portfolio-card-img-wrap">
+                            <img src="{{ project.cover_image.url }}" alt="{{ project.title }}" class="portfolio-card-img">
+                            <span class="portfolio-photo-count">
+                                <i class="bi bi-images me-1"></i>{{ project.total_images_count }}
+                            </span>
+                        </a>
+                        <div class="portfolio-card-body d-flex flex-column flex-grow-1">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <span class="info-chip info-chip-xs">{{ project.get_category_display }}</span>
+                                <span class="small text-muted">{{ project.completion_date|date:"M Y" }}</span>
+                            </div>
+                            <h3 class="portfolio-card-title mb-1">{{ project.title }}</h3>
+                            <div class="small text-muted mb-2">
+                                <i class="bi bi-geo-alt me-1"></i>{{ project.location }}
+                            </div>
+                            <p class="portfolio-card-text mb-3">{{ project.description|truncatewords:18 }}</p>
+                            <div class="d-flex flex-wrap gap-2 mt-auto">
+                                <a href="{% url 'workers:portfolio_detail' project.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-grow-1">
+                                    View
+                                </a>
+                                <a href="{% url 'workers:portfolio_edit' project.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                    Edit
+                                </a>
+                                <a href="{% url 'workers:portfolio_delete' project.pk %}" class="btn btn-outline-danger btn-sm karmiq-subtle-btn">
+                                    Delete
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="portfolio-empty-state text-center">
+                <div class="icon-chip accent-blue mx-auto mb-3">
+                    <i class="bi bi-images"></i>
+                </div>
+                <h3 class="mini-info-title mb-1">No portfolio projects yet</h3>
+                <p class="text-muted small mb-3">
+                    Add photos and details of completed work so customers can see the quality of your craft.
+                </p>
+                <a href="{% url 'workers:portfolio_create' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    <i class="bi bi-plus-lg me-1"></i>Add Your First Project
+                </a>
+            </div>
+            {% endif %}
         </div>
     </div>
 </section>

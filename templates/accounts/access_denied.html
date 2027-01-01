@@ -11,9 +11,13 @@
             </div>
             <h1 class="placeholder-title mb-2">Access Denied</h1>
             <p class="placeholder-text mb-4">
-                This page is only available to <strong>{{ required_role_label }}</strong> accounts.
-                {% if has_profile %}
-                    You are currently signed in as a <strong>{{ user_role_label }}</strong>.
+                {% if custom_message %}
+                    {{ custom_message }}
+                {% else %}
+                    This page is only available to <strong>{{ required_role_label }}</strong> accounts.
+                    {% if has_profile %}
+                        You are currently signed in as a <strong>{{ user_role_label }}</strong>.
+                    {% endif %}
                 {% endif %}
             </p>
             <div class="d-flex flex-wrap justify-content-center gap-2">

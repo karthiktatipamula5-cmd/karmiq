@@ -3,30 +3,137 @@
 {% block title %}Find Workers — KARMIQ{% endblock %}
 
 {% block content %}
-<section class="placeholder-section">
+<section class="profile-section">
     <div class="container">
+        <div class="d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-3 mb-4">
+            <div>
+                <span class="section-badge mb-2">
+                    <i class="bi bi-people me-1"></i>Worker Directory
+                </span>
+                <h1 class="dashboard-title mb-1">Find Skilled Workers</h1>
+                <p class="text-muted mb-0">
+                    {% if selected_service %}
+                        Showing professionals for <strong class="text-dark">{{ selected_service }}</strong>.
+                    {% else %}
+                        Browse skilled tradespeople registered on KARMIQ.
+                    {% endif %}
+                </p>
+            </div>
+            <a href="{% url 'services:home' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+                <i class="bi bi-arrow-left me-1"></i>Back to Home
+            </a>
+        </div>
+
+        <!-- Profession Filter Pills -->
+        <div class="d-flex flex-wrap gap-2 mb-4">
+            <a
+                href="{% url 'workers:list' %}"
+                class="filter-pill {% if not selected_profession %}active{% endif %}"
+            >All</a>
+            {% for value, label in profession_choices %}
+            <a
+                href="{% url 'workers:list' %}?service={{ label|urlencode }}"
+                class="filter-pill {% if selected_profession == value %}active{% endif %}"
+            >{{ label }}</a>
+            {% endfor %}
+        </div>
+
+        {% if workers %}
+        <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+            {% for worker in workers %}
+            <div class="col">
+                <div class="worker-dir-card h-100 d-flex flex-column">
+                    <div class="d-flex align-items-center gap-3 mb-3">
+                        {% if worker.profile_picture %}
+                            <img
+                                src="{{ worker.profile_picture.url }}"
+                                alt="{{ worker.full_name }}"
+                                class="profile-avatar-sm flex-shrink-0"
+                            >
+                        {% else %}
+                            <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">
+                                {{ worker.initials }}
+                            </div>
+                        {% endif %}
+                        <div class="min-w-0">
+                            <h2 class="worker-dir-name text-truncate mb-0">{{ worker.full_name }}</h2>
+                            <div class="small text-primary fw-semibold">
+                                {% if worker.profession %}
+                                    {{ worker.get_profession_display }}
+                                {% else %}
+                                    Skilled Worker
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                        {% if worker.is_available %}
+                            <span class="availability-pill availability-available">
+                                <span class="status-dot"></span>Available
+                            </span>
+                        {% else %}
+                            <span class="availability-pill availability-unavailable">
+                                <span class="status-dot"></span>Unavailable
+                            </span>
+                        {% endif %}
+
+                        {% if worker.years_of_experience is not None %}
+                            <span class="small text-muted">
+                                {{ worker.years_of_experience }} yr{{ worker.years_of_experience|pluralize }} exp
+                            </span>
+                        {% endif %}
+                    </div>
+
+                    {% if worker.city or worker.area_locality %}
+                    <p class="small text-muted mb-2">
+                        <i class="bi bi-geo-alt me-1"></i>
+                        {% if worker.area_locality %}{{ worker.area_locality }}{% endif %}{% if worker.area_locality and worker.city %}, {% endif %}{% if worker.city %}{{ worker.city }}{% endif %}
+                    </p>
+                    {% endif %}
+
+                    {% if worker.skill_list %}
+                    <div class="d-flex flex-wrap gap-1 mb-3">
+                        {% for skill in worker.skill_list|slice:":3" %}
+                            <span class="info-chip info-chip-xs">{{ skill }}</span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <a
+                        href="{% url 'workers:profile_detail' worker.pk %}"
+                        class="btn btn-outline-primary btn-karmiq-outline btn-sm mt-auto w-100"
+                    >
+                        View Profile
+                    </a>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
         <div class="placeholder-card mx-auto text-center">
             <div class="icon-chip accent-blue mx-auto mb-3">
                 <i class="bi bi-people"></i>
             </div>
-            <h1 class="placeholder-title mb-2">Find Skilled Workers</h1>
-
-            {% if selected_service %}
-                <p class="text-muted mb-3">
-                    Selected category: <span class="fw-semibold text-dark">{{ selected_service }}</span>
-                </p>
-            {% endif %}
-
+            <h2 class="placeholder-title fs-4 mb-2">No workers listed yet</h2>
             <p class="placeholder-text mb-4">
-                The worker directory and profile listings are scheduled for the next MVP phase.
-                The <code>workers</code> Django app and route are ready to build on.
+                {% if selected_service %}
+                    No profiles match <strong>{{ selected_service }}</strong> right now. Try browsing all categories.
+                {% else %}
+                    Once workers register and complete their profiles, they will appear here.
+                {% endif %}
             </p>
-
-            <a href="{% url 'services:home' %}" class="btn btn-primary btn-karmiq-primary">
-                <i class="bi bi-arrow-left me-1"></i>
-                Back to Home
-            </a>
+            {% if selected_service %}
+                <a href="{% url 'workers:list' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    View All Categories
+                </a>
+            {% else %}
+                <a href="{% url 'accounts:register' %}?role=worker" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    Join as a Worker
+                </a>
+            {% endif %}
         </div>
+        {% endif %}
     </div>
 </section>
 {% endblock %}

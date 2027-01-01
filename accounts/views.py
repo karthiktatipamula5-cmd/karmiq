@@ -5,6 +5,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from services.views import SERVICE_CATEGORIES
+from workers.models import WorkerProfile
 
 from .decorators import (
     customer_required,
@@ -82,9 +83,14 @@ def dashboard_redirect(request):
 @worker_required
 def worker_dashboard(request):
     """Worker-only dashboard."""
+    worker_profile, _ = WorkerProfile.objects.get_or_create(user=request.user)
+    portfolio_projects = worker_profile.portfolio_projects.prefetch_related('images')
     context = {
         'profile': request.user.profile,
         'email': request.user.email,
+        'worker_profile': worker_profile,
+        'completion': worker_profile.completion_details,
+        'portfolio_projects': portfolio_projects,
     }
     return render(request, 'accounts/worker_dashboard.html', context)
 
