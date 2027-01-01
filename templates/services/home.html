@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+
+{% block title %}KARMIQ — Where Skills Find Work{% endblock %}
+
+{% block content %}
+<!-- Hero Section -->
+<section class="hero-section">
+    <div class="container">
+        <div class="row align-items-center gy-5">
+            <div class="col-lg-6">
+                <span class="section-badge mb-3">
+                    <i class="bi bi-briefcase me-1"></i>
+                    Professional Service Marketplace
+                </span>
+
+                <h1 class="hero-title mb-3">
+                    Where Skills Find Work
+                </h1>
+
+                <p class="hero-subtitle mb-4">
+                    KARMIQ connects skilled professionals—electricians, plumbers, carpenters,
+                    painters, AC technicians, and interior designers—directly with customers
+                    who need reliable work done.
+                </p>
+
+                <div class="d-flex flex-wrap gap-3">
+                    <a href="{% url 'workers:list' %}" class="btn btn-primary btn-lg btn-karmiq-primary">
+                        Find a Worker
+                        <i class="bi bi-arrow-right ms-1"></i>
+                    </a>
+                    <a href="{% url 'accounts:register' %}?role=worker" class="btn btn-outline-primary btn-lg btn-karmiq-outline">
+                        Join as a Worker
+                    </a>
+                </div>
+
+                <div class="d-flex flex-wrap gap-4 mt-4 pt-2 hero-points">
+                    <span class="d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-check-circle-fill text-primary"></i>
+                        6 Core Trades
+                    </span>
+                    <span class="d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-check-circle-fill text-primary"></i>
+                        Simple &amp; Direct
+                    </span>
+                    <span class="d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-check-circle-fill text-primary"></i>
+                        Built for Customers &amp; Pros
+                    </span>
+                </div>
+            </div>
+
+            <div class="col-lg-6">
+                <div class="hero-panel">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <span class="fw-semibold text-dark small">Explore Skilled Categories</span>
+                        <span class="badge bg-light text-secondary border fw-medium">MVP Directory</span>
+                    </div>
+
+                    <div class="row g-3">
+                        {% for category in service_categories %}
+                        <div class="col-6">
+                            <a
+                                href="{% url 'workers:list' %}?service={{ category.name|urlencode }}"
+                                class="hero-trade-item text-decoration-none"
+                            >
+                                <span class="icon-chip icon-chip-sm accent-{{ category.accent }}">
+                                    <i class="bi {{ category.icon }}"></i>
+                                </span>
+                                <span class="trade-name">{{ category.name }}</span>
+                            </a>
+                        </div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="hero-panel-footer mt-3 pt-3 d-flex align-items-center justify-content-between">
+                        <span class="small text-muted">Looking for a specific trade?</span>
+                        <a href="#services" class="small fw-semibold text-decoration-none">
+                            View all services <i class="bi bi-arrow-down-short"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Service Categories Section -->
+<section class="services-section" id="services">
+    <div class="container">
+        <div class="section-header text-center mx-auto mb-5">
+            <span class="section-kicker">Services</span>
+            <h2 class="section-title mt-2 mb-3">Skilled Professionals for Every Job</h2>
+            <p class="section-subtitle mb-0">
+                Browse core home and workspace services to find the right specialist quickly.
+            </p>
+        </div>
+
+        <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+            {% for category in service_categories %}
+            <div class="col">
+                <a
+                    href="{% url 'workers:list' %}?service={{ category.name|urlencode }}"
+                    class="service-card text-decoration-none h-100"
+                >
+                    <div class="icon-chip accent-{{ category.accent }} mb-3">
+                        <i class="bi {{ category.icon }}"></i>
+                    </div>
+                    <h3 class="service-card-title mb-2">{{ category.name }}</h3>
+                    <p class="service-card-text mb-3">{{ category.description }}</p>
+                    <span class="service-card-link mt-auto">
+                        Find {{ category.name }}
+                        <i class="bi bi-arrow-right ms-1"></i>
+                    </span>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<!-- How KARMIQ Works Section -->
+<section class="how-section" id="how-it-works">
+    <div class="container">
+        <div class="section-header text-center mx-auto mb-5">
+            <span class="section-kicker">Process</span>
+            <h2 class="section-title mt-2 mb-3">How KARMIQ Works</h2>
+            <p class="section-subtitle mb-0">
+                Three straightforward steps to connect customers with skilled tradespeople.
+            </p>
+        </div>
+
+        <div class="row row-cols-1 row-cols-md-3 g-4">
+            {% for step in how_it_works_steps %}
+            <div class="col">
+                <div class="step-card h-100">
+                    <div class="d-flex align-items-center justify-content-between mb-4">
+                        <span class="step-number">{{ step.number }}</span>
+                        <span class="step-icon">
+                            <i class="bi {{ step.icon }}"></i>
+                        </span>
+                    </div>
+                    <h3 class="step-title mb-2">{{ step.title }}</h3>
+                    <p class="step-text mb-0">{{ step.description }}</p>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<!-- Simple Call to Action -->
+<section class="cta-section">
+    <div class="container">
+        <div class="cta-card d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-4">
+            <div>
+                <h2 class="cta-title mb-2">Ready to get started with KARMIQ?</h2>
+                <p class="cta-subtitle mb-0">
+                    Whether you need a skilled professional or want to showcase your trade,
+                    KARMIQ is built to make the connection simple.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-3 flex-shrink-0">
+                <a href="{% url 'workers:list' %}" class="btn btn-primary btn-karmiq-primary">
+                    Find Workers
+                </a>
+                <a href="{% url 'accounts:register' %}" class="btn btn-outline-primary btn-karmiq-outline">
+                    Create an Account
+                </a>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

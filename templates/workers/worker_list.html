@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Find Workers — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="placeholder-section">
+    <div class="container">
+        <div class="placeholder-card mx-auto text-center">
+            <div class="icon-chip accent-blue mx-auto mb-3">
+                <i class="bi bi-people"></i>
+            </div>
+            <h1 class="placeholder-title mb-2">Find Skilled Workers</h1>
+
+            {% if selected_service %}
+                <p class="text-muted mb-3">
+                    Selected category: <span class="fw-semibold text-dark">{{ selected_service }}</span>
+                </p>
+            {% endif %}
+
+            <p class="placeholder-text mb-4">
+                The worker directory and profile listings are scheduled for the next MVP phase.
+                The <code>workers</code> Django app and route are ready to build on.
+            </p>
+
+            <a href="{% url 'services:home' %}" class="btn btn-primary btn-karmiq-primary">
+                <i class="bi bi-arrow-left me-1"></i>
+                Back to Home
+            </a>
+        </div>
+    </div>
+</section>
+{% endblock %}
