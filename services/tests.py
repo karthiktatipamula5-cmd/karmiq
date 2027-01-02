@@ -1676,3 +1676,321 @@ class SmartQuotationAssistantTests(TestCase):
         self.assertIn('labour_cost', errors)
         self.assertIn('expected_completion_days', errors)
         self.assertEqual(Quotation.objects.count(), 0)
+
+
+class SmartMaterialEstimatorTests(TestCase):
+    def setUp(self):
+        self.future_date = timezone.localdate() + timedelta(days=6)
+        self.customer = self._create_account(
+            'Priya Nair',
+            'priya.mat@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker = self._create_account(
+            'Aarav Sharma',
+            'aarav.mat@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PAINTER,
+        )
+        self.service_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Living Room Interior Painting',
+            profession_required=WorkerProfile.Profession.PAINTER,
+            description='Repaint living room walls with two coats of emulsion and primer.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Flat 301, Palm Heights',
+            estimated_budget='9000.00',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.OPEN,
+        )
+        self.closed_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Closed Painting Job',
+            profession_required=WorkerProfile.Profession.PAINTER,
+            description='Already completed painting job.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Flat 302, Palm Heights',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.COMPLETED,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession=''):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeMaterialPass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(user=user, profession=profession)
+        return user
+
+    def test_painting_calculation_and_opening_clamp(self):
+        from .material_estimator import estimate_painting_materials
+
+        result = estimate_painting_materials(
+            room_length=14,
+            room_width=12,
+            wall_height=10,
+            num_doors=1,
+            num_windows=2,
+            num_coats=2,
+            coverage_rate=110,
+            wastage_pct=10,
+        )
+        self.assertEqual(result['category'], 'painting')
+        self.assertFalse(result['is_rough_estimate'])
+        by_key = {item['key']: item for item in result['items']}
+        # gross=520, openings=21+30=51, net=469, 2 coats=938, raw=8.5273, +10%=9.38 L
+        self.assertEqual(str(by_key['interior_paint']['quantity']), '9.38')
+        # primer: 469/120 * 1.10 = 4.30 L
+        self.assertEqual(str(by_key['wall_primer']['quantity']), '4.30')
+        # No hardcoded market prices
+        self.assertEqual(str(result['total_material_cost']), '0.00')
+
+        # Openings larger than wall area must clamp safely to 0.00 (never negative)
+        clamped = estimate_painting_materials(
+            room_length=5,
+            room_width=5,
+            wall_height=8,
+            num_doors=10,
+            num_windows=10,
+            num_coats=2,
+        )
+        clamped_items = {item['key']: item for item in clamped['items']}
+        self.assertEqual(str(clamped_items['interior_paint']['quantity']), '0.00')
+        self.assertEqual(str(clamped_items['wall_primer']['quantity']), '0.00')
+
+    def test_flooring_calculation_with_wastage(self):
+        from .material_estimator import estimate_flooring_materials
+
+        result = estimate_flooring_materials(
+            floor_length=10,
+            floor_width=10,
+            tile_size_key='24x24',
+            wastage_pct=10,
+        )
+        self.assertEqual(result['category'], 'flooring')
+        self.assertFalse(result['is_rough_estimate'])
+        by_key = {item['key']: item for item in result['items']}
+        # 100 sq ft + 10% = 110 sq ft / 4 sq ft per tile = 27.5 -> ceil = 28 tiles
+        self.assertEqual(str(by_key['tiles']['quantity']), '28.00')
+        self.assertEqual(str(by_key['tile_adhesive']['quantity']), '27.50')
+        self.assertEqual(str(by_key['tile_grout']['quantity']), '5.50')
+        self.assertIn('+3 tiles', by_key['tiles']['wastage_allowance'])
+
+    def test_electrical_and_plumbing_marked_as_rough_estimates(self):
+        from .material_estimator import (
+            estimate_electrical_materials,
+            estimate_plumbing_materials,
+        )
+
+        elec = estimate_electrical_materials(
+            num_lights=4,
+            num_fans=2,
+            num_switches=6,
+            wiring_distance_m=15,
+        )
+        self.assertTrue(elec['is_rough_estimate'])
+        e_items = {item['key']: item for item in elec['items']}
+        # 15 + 4*5 + 2*6 = 47.00 m wire; conduit = 47 * 0.9 = 42.30 m; boxes = ceil(12*0.25) = 3
+        self.assertEqual(str(e_items['wiring_cable']['quantity']), '47.00')
+        self.assertEqual(str(e_items['conduit_pipe']['quantity']), '42.30')
+        self.assertEqual(str(e_items['junction_boxes']['quantity']), '3.00')
+
+        plumb = estimate_plumbing_materials(
+            num_taps=3,
+            num_bathrooms=2,
+            pipe_length_m=10,
+            other_fittings=4,
+        )
+        self.assertTrue(plumb['is_rough_estimate'])
+        p_items = {item['key']: item for item in plumb['items']}
+        # 10 + 2*8 = 26.00 m pipe; elbows = 3*2 + 2*4 + 4 = 18; valves = 2*2 = 4; sealant = 2
+        self.assertEqual(str(p_items['plumbing_pipe']['quantity']), '26.00')
+        self.assertEqual(str(p_items['elbows_connectors']['quantity']), '18.00')
+        self.assertEqual(str(p_items['isolation_valves']['quantity']), '4.00')
+        self.assertEqual(str(p_items['sealant_consumables']['quantity']), '2.00')
+        self.assertEqual(str(p_items['other_fittings']['quantity']), '4.00')
+
+    def test_view_validation_for_all_categories(self):
+        self.client.force_login(self.worker)
+        url = reverse('services:material_estimator')
+
+        # Negative painting measurements & excessive wastage rejected
+        bad_paint = self.client.post(url, {
+            'action': 'calculate',
+            'category': 'painting',
+            'room_length': '-10',
+            'room_width': '0',
+            'wall_height': '10',
+            'num_doors': '-1',
+            'num_windows': '2',
+            'num_coats': '0',
+            'coverage_rate': '110',
+            'wastage_pct': '80',
+        })
+        self.assertEqual(bad_paint.status_code, 200)
+        p_errors = bad_paint.context['form'].errors
+        self.assertIn('room_length', p_errors)
+        self.assertIn('room_width', p_errors)
+        self.assertIn('num_doors', p_errors)
+        self.assertIn('num_coats', p_errors)
+        self.assertIn('wastage_pct', p_errors)
+
+        # All-zero electrical & plumbing rejected by cross-field validation
+        bad_elec = self.client.post(url, {
+            'action': 'calculate',
+            'category': 'electrical',
+            'num_lights': '0',
+            'num_fans': '0',
+            'num_switches': '0',
+            'wiring_distance_m': '0',
+        })
+        self.assertEqual(bad_elec.status_code, 200)
+        self.assertTrue(bad_elec.context['form'].non_field_errors())
+
+        bad_plumb = self.client.post(url, {
+            'action': 'calculate',
+            'category': 'plumbing',
+            'num_taps': '0',
+            'num_bathrooms': '0',
+            'pipe_length_m': '0',
+            'other_fittings': '0',
+        })
+        self.assertEqual(bad_plumb.status_code, 200)
+        self.assertTrue(bad_plumb.context['form'].non_field_errors())
+
+        # Valid POST calculates and renders assumptions + editable fields
+        ok_paint = self.client.post(url, {
+            'action': 'calculate',
+            'category': 'painting',
+            'request_id': str(self.service_request.pk),
+            'room_length': '14',
+            'room_width': '12',
+            'wall_height': '10',
+            'num_doors': '1',
+            'num_windows': '2',
+            'num_coats': '2',
+            'coverage_rate': '110',
+            'wastage_pct': '10',
+        })
+        self.assertEqual(ok_paint.status_code, 200)
+        self.assertContains(ok_paint, '9.38')
+        self.assertContains(ok_paint, 'Calculation Assumptions')
+        self.assertContains(ok_paint, 'Transfer to Smart Quotation Assistant')
+
+    def test_transfer_to_quotation_assistant_and_no_auto_send(self):
+        from .models import Quotation
+
+        self.client.force_login(self.worker)
+        url = reverse('services:material_estimator')
+
+        # Negative transfer amount rejected cleanly
+        bad_transfer = self.client.post(
+            url,
+            {
+                'action': 'transfer',
+                'category': 'painting',
+                'request_id': str(self.service_request.pk),
+                'transfer_material_cost': '-500',
+            },
+            follow=True,
+        )
+        self.assertContains(bad_transfer, 'Invalid material total amount')
+        self.assertEqual(Quotation.objects.count(), 0)
+
+        # Valid edited material cost transfers to Quotation Assistant without auto-sending
+        transfer_res = self.client.post(
+            url,
+            {
+                'action': 'transfer',
+                'category': 'painting',
+                'request_id': str(self.service_request.pk),
+                'transfer_material_cost': '3250.50',
+            },
+            follow=True,
+        )
+        self.assertRedirects(
+            transfer_res,
+            reverse('services:quotation_assistant', args=[self.service_request.pk]),
+        )
+        self.assertContains(transfer_res, '3250.50')
+        self.assertContains(transfer_res, 'transferred from Smart Material Estimator')
+        self.assertEqual(Quotation.objects.count(), 0)
+
+        # Worker completes quotation manually via assistant -> apply -> submit
+        apply_res = self.client.post(
+            reverse('services:quotation_assistant', args=[self.service_request.pk]),
+            {
+                'action': 'apply',
+                'work_description': self.service_request.description,
+                'material_cost': '3250.50',
+                'labour_cost': '2500.00',
+                'transportation_cost': '200.00',
+                'other_expenses': '0.00',
+                'expected_completion_days': '3',
+            },
+            follow=True,
+        )
+        self.assertRedirects(
+            apply_res,
+            reverse('services:quotation_create', args=[self.service_request.pk]),
+        )
+        self.assertContains(apply_res, '5950.50')
+        self.assertEqual(Quotation.objects.count(), 0)
+
+    def test_permissions_and_closed_request_guard(self):
+        url = reverse('services:material_estimator')
+
+        # Unauthenticated redirects to login
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+        # Customer blocked (403)
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        # Worker cannot transfer to closed request or own request
+        self.client.force_login(self.worker)
+        closed_res = self.client.post(
+            url,
+            {
+                'action': 'transfer',
+                'category': 'painting',
+                'request_id': str(self.closed_request.pk),
+                'transfer_material_cost': '1000.00',
+            },
+            follow=True,
+        )
+        self.assertContains(closed_res, 'select a valid open service request')
+
+        own_req = ServiceRequest.objects.create(
+            customer=self.worker,
+            title='Own Painting Request',
+            profession_required=WorkerProfile.Profession.PAINTER,
+            description='Should not link for transfer.',
+            city='Bengaluru',
+            locality='HSR',
+            full_address='House 1',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.OPEN,
+        )
+        own_res = self.client.post(
+            url,
+            {
+                'action': 'transfer',
+                'category': 'painting',
+                'request_id': str(own_req.pk),
+                'transfer_material_cost': '1000.00',
+            },
+            follow=True,
+        )
+        self.assertContains(own_res, 'select a valid open service request')

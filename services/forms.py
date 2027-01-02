@@ -8,6 +8,7 @@ from django.utils import timezone
 from workers.forms import MAX_ADDITIONAL_IMAGES, MultipleFileField, validate_image_file
 from workers.models import WorkerProfile
 
+from .material_estimator import ESTIMATOR_CONFIG
 from .models import (
     Project,
     ProjectUpdate,
@@ -645,3 +646,186 @@ class ReviewForm(forms.ModelForm):
         if len(comment) < 10:
             raise ValidationError('Please write a short review (at least 10 characters).')
         return comment
+
+
+class PaintingEstimatorForm(forms.Form):
+    room_length = forms.DecimalField(
+        label='Room Length (ft)',
+        min_value=Decimal('0.1'),
+        max_value=Decimal('500'),
+        decimal_places=2,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '0.1', 'placeholder': 'e.g., 14'}),
+    )
+    room_width = forms.DecimalField(
+        label='Room Width (ft)',
+        min_value=Decimal('0.1'),
+        max_value=Decimal('500'),
+        decimal_places=2,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '0.1', 'placeholder': 'e.g., 12'}),
+    )
+    wall_height = forms.DecimalField(
+        label='Wall Height (ft)',
+        min_value=Decimal('1'),
+        max_value=Decimal('50'),
+        decimal_places=2,
+        initial=Decimal('10'),
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '1', 'placeholder': 'e.g., 10'}),
+    )
+    num_doors = forms.IntegerField(
+        label='Number of Doors',
+        min_value=0,
+        max_value=50,
+        initial=1,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+    num_windows = forms.IntegerField(
+        label='Number of Windows',
+        min_value=0,
+        max_value=50,
+        initial=2,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+    num_coats = forms.IntegerField(
+        label='Number of Coats',
+        min_value=1,
+        max_value=5,
+        initial=2,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '1', 'max': '5'}),
+    )
+    coverage_rate = forms.DecimalField(
+        label='Paint Coverage Rate (sq ft / litre)',
+        min_value=Decimal('10'),
+        max_value=Decimal('500'),
+        decimal_places=1,
+        initial=Decimal(str(ESTIMATOR_CONFIG['painting']['default_coverage_sqft_per_litre'])),
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '1', 'min': '10'}),
+    )
+    wastage_pct = forms.DecimalField(
+        label='Wastage Allowance (%)',
+        min_value=Decimal('0'),
+        max_value=Decimal('50'),
+        decimal_places=1,
+        initial=Decimal(str(ESTIMATOR_CONFIG['painting']['default_wastage_pct'])),
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '1', 'min': '0', 'max': '50'}),
+    )
+
+
+class FlooringEstimatorForm(forms.Form):
+    floor_length = forms.DecimalField(
+        label='Floor Length (ft)',
+        min_value=Decimal('0.1'),
+        max_value=Decimal('500'),
+        decimal_places=2,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '0.1', 'placeholder': 'e.g., 16'}),
+    )
+    floor_width = forms.DecimalField(
+        label='Floor Width (ft)',
+        min_value=Decimal('0.1'),
+        max_value=Decimal('500'),
+        decimal_places=2,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '0.1', 'placeholder': 'e.g., 12'}),
+    )
+    tile_size = forms.ChoiceField(
+        label='Tile Size',
+        choices=[(k, v['label']) for k, v in ESTIMATOR_CONFIG['flooring']['tile_sizes'].items()],
+        initial='24x24',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    wastage_pct = forms.DecimalField(
+        label='Wastage Percentage (%)',
+        min_value=Decimal('0'),
+        max_value=Decimal('50'),
+        decimal_places=1,
+        initial=Decimal(str(ESTIMATOR_CONFIG['flooring']['default_wastage_pct'])),
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '1', 'min': '0', 'max': '50'}),
+    )
+
+
+class ElectricalEstimatorForm(forms.Form):
+    num_lights = forms.IntegerField(
+        label='Number of Lights',
+        min_value=0,
+        max_value=500,
+        initial=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+    num_fans = forms.IntegerField(
+        label='Number of Fans',
+        min_value=0,
+        max_value=100,
+        initial=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+    num_switches = forms.IntegerField(
+        label='Number of Switches',
+        min_value=0,
+        max_value=500,
+        initial=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+    wiring_distance_m = forms.DecimalField(
+        label='Approx. Wiring Distance (metres)',
+        min_value=Decimal('0'),
+        max_value=Decimal('5000'),
+        decimal_places=1,
+        initial=Decimal('0'),
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.5', 'min': '0'}),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.errors:
+            return cleaned
+        if (
+            cleaned.get('num_lights', 0) == 0
+            and cleaned.get('num_fans', 0) == 0
+            and cleaned.get('num_switches', 0) == 0
+            and cleaned.get('wiring_distance_m', Decimal('0')) == 0
+        ):
+            raise ValidationError('Please enter at least one light, fan, switch, or wiring distance.')
+        return cleaned
+
+
+class PlumbingEstimatorForm(forms.Form):
+    num_taps = forms.IntegerField(
+        label='Number of Taps',
+        min_value=0,
+        max_value=200,
+        initial=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+    num_bathrooms = forms.IntegerField(
+        label='Number of Bathrooms',
+        min_value=0,
+        max_value=50,
+        initial=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+    pipe_length_m = forms.DecimalField(
+        label='Approx. Pipe Length (metres)',
+        min_value=Decimal('0'),
+        max_value=Decimal('2000'),
+        decimal_places=1,
+        initial=Decimal('0'),
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.5', 'min': '0'}),
+    )
+    other_fittings = forms.IntegerField(
+        label='Number of Other Fittings',
+        min_value=0,
+        max_value=300,
+        initial=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': '0'}),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.errors:
+            return cleaned
+        if (
+            cleaned.get('num_taps', 0) == 0
+            and cleaned.get('num_bathrooms', 0) == 0
+            and cleaned.get('pipe_length_m', Decimal('0')) == 0
+            and cleaned.get('other_fittings', 0) == 0
+        ):
+            raise ValidationError('Please enter at least one tap, bathroom, pipe length, or fitting.')
+        return cleaned

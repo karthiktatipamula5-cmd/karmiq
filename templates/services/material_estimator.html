@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+
+{% block title %}Smart Material Estimator — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4">
+            <div>
+                <span class="section-badge mb-2">
+                    <i class="bi bi-rulers me-1"></i>Rule-Based Material Calculator
+                </span>
+                <h1 class="dashboard-title mb-1">Smart Material Estimator</h1>
+                <p class="text-muted small mb-0">
+                    Calculate approximate material quantities and wastage using configurable formulas, then enter your own local unit prices.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                {% if service_request %}
+                    <a href="{% url 'services:quotation_assistant' service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                        <i class="bi bi-calculator me-1"></i>Quotation Assistant
+                    </a>
+                {% endif %}
+                <a href="{% url 'accounts:worker_dashboard' %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                    <i class="bi bi-arrow-left me-1"></i>Dashboard
+                </a>
+            </div>
+        </div>
+
+        {% if service_request %}
+        <div class="alert alert-info karmiq-alert mb-4" role="status">
+            <i class="bi bi-link-45deg me-1"></i>
+            Preparing material estimate for service request:
+            <strong class="text-dark">{{ service_request.title }}</strong>
+            ({{ service_request.get_profession_required_display }} &bull; {{ service_request.locality }}, {{ service_request.city }}).
+        </div>
+        {% endif %}
+
+        <!-- Category Tabs -->
+        <div class="d-flex flex-wrap gap-2 mb-4" aria-label="Material estimator categories">
+            {% for key, label in categories %}
+            <a
+                href="{% url 'services:material_estimator' %}?category={{ key }}{% if service_request %}&amp;request_id={{ service_request.pk }}{% endif %}"
+                class="filter-pill {% if category == key %}active{% endif %}"
+            >{{ label }}</a>
+            {% endfor %}
+        </div>
+
+        <!-- Measurements Form -->
+        <form method="post" novalidate class="dashboard-card mb-4">
+            {% csrf_token %}
+            <input type="hidden" name="category" value="{{ category }}">
+            {% if service_request %}
+                <input type="hidden" name="request_id" value="{{ service_request.pk }}">
+            {% endif %}
+
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <h2 class="dashboard-card-title mb-0">
+                    <i class="bi bi-sliders text-primary me-2"></i>
+                    {% for key, label in categories %}{% if key == category %}{{ label }} Measurements{% endif %}{% endfor %}
+                </h2>
+                {% if category == 'electrical' or category == 'plumbing' %}
+                    <span class="request-status-pill proj-review">
+                        <i class="bi bi-exclamation-circle me-1"></i>Rough Estimate — Site Inspection Required
+                    </span>
+                {% endif %}
+            </div>
+
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger karmiq-alert mb-3" role="alert">
+                {% for error in form.non_field_errors %}
+                    <div>{{ error }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="row g-3 mb-4">
+                {% for field in form %}
+                <div class="col-sm-6 col-lg-3">
+                    <label for="{{ field.id_for_label }}" class="form-label fw-semibold small">
+                        {{ field.label }}
+                    </label>
+                    {{ field }}
+                    {% for error in field.errors %}
+                        <div class="invalid-feedback d-block">{{ error }}</div>
+                    {% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-end gap-2">
+                <a href="{% url 'services:material_estimator' %}?category={{ category }}{% if service_request %}&amp;request_id={{ service_request.pk }}{% endif %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                    Reset
+                </a>
+                <button type="submit" name="action" value="calculate" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    <i class="bi bi-calculator me-1"></i>Calculate Materials
+                </button>
+            </div>
+        </form>
+
+        <!-- Estimation Results -->
+        {% if estimate %}
+        <div class="dashboard-card mb-4">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <h2 class="dashboard-card-title mb-0">
+                    <i class="bi bi-list-ul text-primary me-2"></i>{{ estimate.category_label }} Material Breakdown
+                </h2>
+                {% if estimate.is_rough_estimate %}
+                    <span class="request-status-pill proj-review">Rough Estimate Only</span>
+                {% endif %}
+            </div>
+
+            <!-- Summary Metrics -->
+            <div class="row g-3 mb-4">
+                {% for metric in estimate.summary_metrics %}
+                <div class="col-6 col-lg-3">
+                    <div class="stat-tile h-100">
+                        <div class="stat-value fs-5">{{ metric.value }}</div>
+                        <div class="stat-label">{{ metric.label }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <!-- Editable Material Table -->
+            <div class="table-responsive mb-3">
+                <table class="table align-middle mb-0" id="materialBreakdownTable">
+                    <thead class="table-light small">
+                        <tr>
+                            <th>Material Name</th>
+                            <th style="width: 140px;">Est. Quantity</th>
+                            <th>Unit</th>
+                            <th>Wastage Allowance</th>
+                            <th style="width: 150px;">Unit Price (&#8377;)</th>
+                            <th class="text-end" style="width: 140px;">Total Cost (&#8377;)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in estimate.items %}
+                        <tr class="material-row">
+                            <td class="fw-semibold text-dark">{{ item.name }}</td>
+                            <td>
+                                <input
+                                    type="number"
+                                    class="form-control form-control-sm mat-qty-input"
+                                    value="{{ item.quantity }}"
+                                    min="0"
+                                    step="0.01"
+                                    aria-label="Quantity for {{ item.name }}"
+                                >
+                            </td>
+                            <td class="small text-muted">{{ item.unit }}</td>
+                            <td class="small text-muted">{{ item.wastage_allowance }}</td>
+                            <td>
+                                <input
+                                    type="number"
+                                    class="form-control form-control-sm mat-price-input"
+                                    value="{{ item.unit_price }}"
+                                    min="0"
+                                    step="0.01"
+                                    placeholder="0.00"
+                                    aria-label="Unit price for {{ item.name }}"
+                                >
+                            </td>
+                            <td class="text-end fw-semibold text-dark mat-row-total">
+                                &#8377;{{ item.total_cost|floatformat:"2" }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="small text-muted mb-3">
+                <i class="bi bi-pencil me-1"></i>
+                Edit any <strong>quantity</strong> or <strong>unit price</strong> above — row totals and the overall material cost update automatically.
+            </p>
+
+            <!-- Grand Total -->
+            <div class="live-total-box mb-4">
+                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                    <div>
+                        <div class="small fw-semibold text-muted text-uppercase">Estimated Total Material Cost</div>
+                        <div class="small text-muted">Sum of all editable material rows above (enter unit prices to compute cost).</div>
+                    </div>
+                    <div class="live-total-amount" id="grandMaterialTotal">&#8377;{{ estimate.total_material_cost|floatformat:"2" }}</div>
+                </div>
+            </div>
+
+            <!-- Transfer to Quotation Assistant (only when linked to an open request) -->
+            {% if service_request %}
+            <form method="post" class="d-flex flex-wrap align-items-center justify-content-between gap-3 pt-2 border-top" id="transferMaterialForm">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="transfer">
+                <input type="hidden" name="category" value="{{ category }}">
+                <input type="hidden" name="request_id" value="{{ service_request.pk }}">
+                <input type="hidden" name="transfer_material_cost" id="transferMaterialCostInput" value="{{ estimate.total_material_cost }}">
+                <span class="small text-muted">
+                    <i class="bi bi-shield-check me-1"></i>
+                    Nothing is sent to the customer yet — you review and approve in the Smart Quotation Assistant.
+                </span>
+                <button type="submit" class="btn btn-primary btn-karmiq-primary">
+                    <i class="bi bi-arrow-right-circle me-1"></i>Transfer to Smart Quotation Assistant
+                </button>
+            </form>
+            {% else %}
+            <div class="small text-muted pt-2 border-top">
+                <i class="bi bi-info-circle me-1"></i>
+                Open this tool from any job's <strong>Smart Quotation Assistant</strong> to transfer the material total directly into your quote.
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Assumptions Panel -->
+        <div class="why-box">
+            <div class="small fw-bold text-dark mb-1">
+                <i class="bi bi-info-circle text-primary me-1"></i>Calculation Assumptions
+            </div>
+            <ul class="small text-muted mb-0 ps-3">
+                {% for note in estimate.assumptions %}
+                    <li>{{ note }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+    </div>
+</section>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const rows = document.querySelectorAll('.material-row');
+    const grandTotalEl = document.getElementById('grandMaterialTotal');
+    const transferInput = document.getElementById('transferMaterialCostInput');
+
+    const parseNonNeg = (el) => {
+        const num = parseFloat(el.value);
+        return Number.isFinite(num) && num >= 0 ? num : 0;
+    };
+
+    const recalculate = () => {
+        let grandTotal = 0;
+        rows.forEach((row) => {
+            const qtyEl = row.querySelector('.mat-qty-input');
+            const priceEl = row.querySelector('.mat-price-input');
+            const rowTotalEl = row.querySelector('.mat-row-total');
+            if (!qtyEl || !priceEl || !rowTotalEl) return;
+
+            const rowTotal = parseNonNeg(qtyEl) * parseNonNeg(priceEl);
+            grandTotal += rowTotal;
+            rowTotalEl.textContent = '₹' + rowTotal.toLocaleString('en-IN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+            });
+        });
+
+        if (grandTotalEl) {
+            grandTotalEl.textContent = '₹' + grandTotal.toLocaleString('en-IN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+            });
+        }
+        if (transferInput) {
+            transferInput.value = grandTotal.toFixed(2);
+        }
+    };
+
+    rows.forEach((row) => {
+        row.querySelectorAll('.mat-qty-input, .mat-price-input').forEach((input) => {
+            input.addEventListener('input', recalculate);
+        });
+    });
+    recalculate();
+});
+</script>
+{% endblock %}

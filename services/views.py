@@ -16,13 +16,26 @@ from accounts.decorators import customer_required, get_dashboard_url_for_user, w
 from accounts.models import Notification, UserProfile
 from workers.models import WorkerProfile
 
+from decimal import Decimal, InvalidOperation
+
 from .forms import (
     AvailableJobsFilterForm,
+    ElectricalEstimatorForm,
+    FlooringEstimatorForm,
+    PaintingEstimatorForm,
+    PlumbingEstimatorForm,
     ProjectUpdateForm,
     QuotationAssistantForm,
     QuotationForm,
     ReviewForm,
     ServiceRequestForm,
+)
+from .material_estimator import (
+    SERVICE_ESTIMATOR_CHOICES,
+    estimate_electrical_materials,
+    estimate_flooring_materials,
+    estimate_painting_materials,
+    estimate_plumbing_materials,
 )
 from .quotation_assistant import (
     calculate_quotation_estimate,
@@ -738,9 +751,17 @@ def quotation_assistant(request, request_pk):
                 }
                 return redirect('services:quotation_create', request_pk=service_request.pk)
     else:
+        material_draft = request.session.pop(f'material_estimator_draft_{service_request.pk}', None)
+        initial_material = '0.00'
+        if material_draft:
+            initial_material = material_draft.get('material_cost', '0.00')
+            messages.info(
+                request,
+                f'Material cost (₹{initial_material}) transferred from Smart Material Estimator. Review and complete the remaining costs.',
+            )
         form = QuotationAssistantForm(initial={
             'work_description': service_request.description,
-            'material_cost': '0.00',
+            'material_cost': initial_material,
             'labour_cost': '0.00',
             'transportation_cost': '0.00',
             'other_expenses': '0.00',
@@ -1530,3 +1551,117 @@ def review_edit(request, pk):
         'is_edit': True,
     }
     return render(request, 'services/review_form.html', context)
+
+
+# ==========================================================================
+# Smart Material Estimator Views
+# ==========================================================================
+
+ESTIMATOR_FORM_MAP = {
+    'painting': (PaintingEstimatorForm, estimate_painting_materials),
+    'flooring': (FlooringEstimatorForm, estimate_flooring_materials),
+    'electrical': (ElectricalEstimatorForm, estimate_electrical_materials),
+    'plumbing': (PlumbingEstimatorForm, estimate_plumbing_materials),
+}
+
+PROFESSION_TO_ESTIMATOR = {
+    WorkerProfile.Profession.PAINTER: 'painting',
+    WorkerProfile.Profession.ELECTRICIAN: 'electrical',
+    WorkerProfile.Profession.PLUMBER: 'plumbing',
+    WorkerProfile.Profession.INTERIOR_DESIGNER: 'flooring',
+}
+
+
+@worker_required
+def material_estimator(request):
+    """Worker-only Smart Material Estimator with optional transfer to Quotation Assistant."""
+    service_request = None
+    request_id = request.POST.get('request_id') or request.GET.get('request_id') or ''
+    request_id = str(request_id).strip()
+    if request_id.isdigit():
+        candidate = ServiceRequest.objects.filter(pk=int(request_id)).first()
+        if (
+            candidate is not None
+            and candidate.customer_id != request.user.id
+            and candidate.is_available_for_quotation
+        ):
+            service_request = candidate
+
+    # Handle transfer of reviewed/edited material total straight to Quotation Assistant.
+    if request.method == 'POST' and request.POST.get('action') == 'transfer':
+        if service_request is None:
+            messages.error(request, 'Please select a valid open service request to transfer costs.')
+            return redirect('services:material_estimator')
+
+        raw_total = request.POST.get('transfer_material_cost', '').strip()
+        try:
+            material_total = Decimal(raw_total).quantize(Decimal('0.01'))
+            if material_total < 0 or material_total > Decimal('10000000.00'):
+                raise InvalidOperation()
+        except (InvalidOperation, ValueError):
+            messages.error(request, 'Invalid material total amount. Please enter a non-negative number.')
+            return redirect(f"{reverse('services:material_estimator')}?request_id={service_request.pk}")
+
+        request.session[f'material_estimator_draft_{service_request.pk}'] = {
+            'material_cost': str(material_total),
+        }
+        return redirect('services:quotation_assistant', request_pk=service_request.pk)
+
+    # Pick active estimator category (default from linked request or worker profession).
+    raw_category = (request.POST.get('category') or request.GET.get('category') or '').strip().lower()
+    if raw_category not in ESTIMATOR_FORM_MAP:
+        if service_request and service_request.profession_required in PROFESSION_TO_ESTIMATOR:
+            raw_category = PROFESSION_TO_ESTIMATOR[service_request.profession_required]
+        else:
+            raw_category = 'painting'
+
+    form_class, calc_func = ESTIMATOR_FORM_MAP[raw_category]
+    estimate = None
+
+    if request.method == 'POST':
+        form = form_class(request.POST)
+        if form.is_valid():
+            cd = form.cleaned_data
+            if raw_category == 'painting':
+                estimate = calc_func(
+                    room_length=cd['room_length'],
+                    room_width=cd['room_width'],
+                    wall_height=cd['wall_height'],
+                    num_doors=cd['num_doors'],
+                    num_windows=cd['num_windows'],
+                    num_coats=cd['num_coats'],
+                    coverage_rate=cd['coverage_rate'],
+                    wastage_pct=cd['wastage_pct'],
+                )
+            elif raw_category == 'flooring':
+                estimate = calc_func(
+                    floor_length=cd['floor_length'],
+                    floor_width=cd['floor_width'],
+                    tile_size_key=cd['tile_size'],
+                    wastage_pct=cd['wastage_pct'],
+                )
+            elif raw_category == 'electrical':
+                estimate = calc_func(
+                    num_lights=cd['num_lights'],
+                    num_fans=cd['num_fans'],
+                    num_switches=cd['num_switches'],
+                    wiring_distance_m=cd['wiring_distance_m'],
+                )
+            elif raw_category == 'plumbing':
+                estimate = calc_func(
+                    num_taps=cd['num_taps'],
+                    num_bathrooms=cd['num_bathrooms'],
+                    pipe_length_m=cd['pipe_length_m'],
+                    other_fittings=cd['other_fittings'],
+                )
+    else:
+        form = form_class()
+
+    context = {
+        'category': raw_category,
+        'categories': SERVICE_ESTIMATOR_CHOICES,
+        'form': form,
+        'estimate': estimate,
+        'service_request': service_request,
+    }
+    return render(request, 'services/material_estimator.html', context)

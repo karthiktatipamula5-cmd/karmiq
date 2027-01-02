@@ -17,6 +17,9 @@
                 </p>
             </div>
             <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                <a href="{% url 'services:material_estimator' %}?request_id={{ service_request.pk }}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                    <i class="bi bi-rulers me-1"></i>Smart Material Estimator
+                </a>
                 <a href="{% url 'services:quotation_create' service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
                     <i class="bi bi-pencil-square me-1"></i>Manual Form
                 </a>
