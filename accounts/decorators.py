@@ -9,6 +9,8 @@ from .models import UserProfile
 
 def get_dashboard_url_for_user(user):
     """Return the correct dashboard URL for an authenticated user."""
+    if user.is_authenticated and (user.is_staff or user.is_superuser):
+        return reverse('accounts:admin_dashboard')
     profile = getattr(user, 'profile', None)
     if profile is not None:
         if profile.account_type == UserProfile.AccountType.WORKER:
@@ -48,3 +50,27 @@ def role_required(required_role):
 
 worker_required = role_required(UserProfile.AccountType.WORKER)
 customer_required = role_required(UserProfile.AccountType.CUSTOMER)
+
+
+def admin_required(view_func):
+    """Allow access strictly to authenticated Django staff or superusers."""
+
+    @wraps(view_func)
+    def wrapped_view(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path(), reverse('accounts:login'))
+
+        if not (request.user.is_staff or request.user.is_superuser):
+            profile = getattr(request.user, 'profile', None)
+            context = {
+                'required_role_label': 'Administrator (Staff / Superuser)',
+                'user_dashboard_url': get_dashboard_url_for_user(request.user),
+                'has_profile': profile is not None,
+                'user_role_label': profile.get_account_type_display() if profile else None,
+                'custom_message': 'Only authorized KARMIQ administrators can access the management dashboard.',
+            }
+            return render(request, 'accounts/access_denied.html', context, status=403)
+
+        return view_func(request, *args, **kwargs)
+
+    return wrapped_view

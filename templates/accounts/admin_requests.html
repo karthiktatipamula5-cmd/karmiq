@@ -1,0 +1,95 @@
+{% extends "accounts/admin/_layout.html" %}
+
+{% block title %}Service Request Management — KARMIQ Admin{% endblock %}
+
+{% block admin_content %}
+<div class="mb-4">
+    <h1 class="dashboard-title mb-1">Service Request Management</h1>
+    <p class="text-muted small mb-0">Filter requests, identify unresolved work, inspect quotations, and apply permitted status overrides with an audit trail.</p>
+</div>
+
+<!-- Filters -->
+<form method="get" class="dashboard-card mb-4">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label for="reqStatusSelect" class="form-label small fw-semibold mb-1">Status</label>
+            <select id="reqStatusSelect" name="status" class="form-select form-select-sm">
+                <option value="">All Statuses</option>
+                {% for key, label in status_choices %}
+                    <option value="{{ key }}" {% if selected_status == key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label for="reqCatSelect" class="form-label small fw-semibold mb-1">Service Category</label>
+            <select id="reqCatSelect" name="category" class="form-select form-select-sm">
+                <option value="">All Categories</option>
+                {% for key, label in category_choices %}
+                    <option value="{{ key }}" {% if selected_category == key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" id="unresolvedCheck" name="unresolved" value="1" {% if unresolved_only %}checked{% endif %}>
+                <label class="form-check-label small" for="unresolvedCheck">Unresolved only</label>
+            </div>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-karmiq-primary btn-sm flex-grow-1">Apply</button>
+            <a href="{% url 'accounts:admin_requests' %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">Clear</a>
+        </div>
+    </div>
+</form>
+
+<!-- Requests Table -->
+<div class="dashboard-card">
+    <h2 class="dashboard-card-title mb-3">Service Requests ({{ service_requests|length }})</h2>
+    {% if service_requests %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle small mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Request</th>
+                    <th>Customer</th>
+                    <th>Category</th>
+                    <th>Quotes</th>
+                    <th>Status</th>
+                    <th style="min-width: 280px;">Admin Status Override</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sr in service_requests %}
+                <tr>
+                    <td>
+                        <div class="fw-semibold text-dark">{{ sr.title }}</div>
+                        <div class="text-muted">{{ sr.city }} &bull; {{ sr.created_at|date:"M d, Y" }}</div>
+                    </td>
+                    <td class="text-muted">{{ sr.customer.profile.full_name|default:sr.customer.email }}</td>
+                    <td>{{ sr.get_profession_required_display }}</td>
+                    <td><span class="fw-semibold text-dark">{{ sr.quotes_count }}</span></td>
+                    <td><span class="request-status-pill {{ sr.status_style }}">{{ sr.get_status_display }}</span></td>
+                    <td>
+                        <form method="post" action="{% url 'accounts:admin_request_status' sr.pk %}" class="d-flex flex-column gap-1">
+                            {% csrf_token %}
+                            <div class="d-flex gap-1">
+                                <select name="status" class="form-select form-select-sm">
+                                    {% for key, label in permitted_choices %}
+                                        <option value="{{ key }}" {% if sr.status == key %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">Save</button>
+                            </div>
+                            <input type="text" name="reason" class="form-control form-control-sm" placeholder="Audit reason (required)" maxlength="500" required>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <p class="small text-muted mb-0">No service requests matched these filters.</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "accounts/admin/_layout.html" %}
+
+{% block title %}Reviews & Moderation — KARMIQ Admin{% endblock %}
+
+{% block admin_content %}
+<div class="mb-4">
+    <h1 class="dashboard-title mb-1">Reviews &amp; Reports</h1>
+    <p class="text-muted small mb-0">Investigate reported reviews and hide or restore inappropriate feedback with a recorded reason. Hidden reviews are excluded from worker average ratings automatically.</p>
+</div>
+
+<!-- Filter Tabs -->
+<div class="d-flex flex-wrap gap-2 mb-4">
+    <a href="?filter=all" class="filter-pill {% if selected_filter == 'all' %}active{% endif %}">All</a>
+    <a href="?filter=reported" class="filter-pill {% if selected_filter == 'reported' %}active{% endif %}">Reported</a>
+    <a href="?filter=hidden" class="filter-pill {% if selected_filter == 'hidden' %}active{% endif %}">Hidden</a>
+    <a href="?filter=visible" class="filter-pill {% if selected_filter == 'visible' %}active{% endif %}">Visible</a>
+</div>
+
+{% if reviews %}
+<div class="d-flex flex-column gap-3">
+    {% for rev in reviews %}
+    <article class="dashboard-card {% if rev.is_hidden %}bg-light{% elif rev.is_reported %}border-warning{% endif %}">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="star-display small">
+                    {% for _ in rev.filled_stars %}<i class="bi bi-star-fill text-warning"></i>{% endfor %}{% for _ in rev.empty_stars %}<i class="bi bi-star text-muted"></i>{% endfor %}
+                </span>
+                <strong class="small text-dark">{{ rev.rating }}/5</strong>
+                {% if rev.is_hidden %}
+                    <span class="request-status-pill proj-cancelled">Hidden</span>
+                {% else %}
+                    <span class="request-status-pill proj-completed">Visible</span>
+                {% endif %}
+                {% if rev.is_reported %}
+                    <span class="request-status-pill quote-rejected"><i class="bi bi-flag-fill me-1"></i>Reported</span>
+                {% endif %}
+            </div>
+            <span class="small text-muted">{{ rev.created_at|date:"M d, Y" }}</span>
+        </div>
+
+        <p class="small text-dark mb-2">{{ rev.comment|linebreaksbr }}</p>
+        <div class="small text-muted mb-2">
+            Customer: <strong class="text-dark">{{ rev.customer.profile.full_name|default:rev.customer.email }}</strong>
+            &bull; Worker: <strong class="text-dark">{{ rev.worker_profile.full_name }}</strong>
+            &bull; Project: <strong class="text-dark">{{ rev.project.title }}</strong>
+        </div>
+
+        {% if rev.is_reported and rev.report_reason %}
+            <div class="small text-danger mb-2"><strong>Report reason:</strong> {{ rev.report_reason }}</div>
+        {% endif %}
+        {% if rev.moderation_reason %}
+            <div class="small text-muted mb-2"><strong>Last moderation note:</strong> {{ rev.moderation_reason }}</div>
+        {% endif %}
+
+        <form method="post" action="{% url 'accounts:admin_review_moderate' rev.pk %}" class="d-flex flex-column flex-sm-row gap-2 pt-3 border-top">
+            {% csrf_token %}
+            <input type="text" name="reason" class="form-control form-control-sm" placeholder="Moderation reason (required)" maxlength="300" required>
+            {% if rev.is_hidden %}
+                <button type="submit" name="action" value="restore" class="btn btn-outline-success btn-sm karmiq-subtle-btn flex-shrink-0">Restore</button>
+            {% else %}
+                <button type="submit" name="action" value="hide" class="btn btn-outline-danger btn-sm karmiq-subtle-btn flex-shrink-0">Hide Review</button>
+            {% endif %}
+            {% if rev.is_reported %}
+                <button type="submit" name="action" value="clear_report" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn flex-shrink-0">Clear Report</button>
+            {% else %}
+                <button type="submit" name="action" value="flag_report" class="btn btn-outline-warning btn-sm karmiq-subtle-btn flex-shrink-0">Flag Reported</button>
+            {% endif %}
+        </form>
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<div class="dashboard-card text-center py-4">
+    <p class="small text-muted mb-0">No reviews matched this filter.</p>
+</div>
+{% endif %}
+{% endblock %}

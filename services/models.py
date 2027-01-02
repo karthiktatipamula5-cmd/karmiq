@@ -435,6 +435,11 @@ class Review(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(5)],
     )
     comment = models.TextField(max_length=1200)
+    is_reported = models.BooleanField(default=False)
+    report_reason = models.CharField(max_length=300, blank=True)
+    is_hidden = models.BooleanField(default=False)
+    moderation_reason = models.CharField(max_length=300, blank=True)
+    moderated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

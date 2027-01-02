@@ -1,0 +1,178 @@
+{% extends "accounts/admin/_layout.html" %}
+
+{% block title %}Admin Dashboard — KARMIQ{% endblock %}
+
+{% block admin_content %}
+<div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 mb-4">
+    <div>
+        <h1 class="dashboard-title mb-1">Admin Dashboard</h1>
+        <p class="text-muted small mb-0">Live platform overview generated from the KARMIQ database.</p>
+    </div>
+    <span class="info-chip info-chip-xs">
+        <i class="bi bi-shield-check text-primary me-1"></i>Staff Access
+    </span>
+</div>
+
+<!-- Core Metrics Grid -->
+<div class="row row-cols-2 row-cols-md-3 g-3 mb-4">
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value">{{ stats.total_users }}</div>
+            <div class="stat-label">Total Registered Users</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value text-primary">{{ stats.total_customers }}</div>
+            <div class="stat-label">Total Customers</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value text-primary">{{ stats.total_workers }}</div>
+            <div class="stat-label">Total Workers</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value">{{ stats.total_requests }}</div>
+            <div class="stat-label">Total Service Requests</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value text-warning">{{ stats.pending_requests }}</div>
+            <div class="stat-label">Pending Service Requests</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value">{{ stats.total_quotations }}</div>
+            <div class="stat-label">Total Quotations</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value text-primary">{{ stats.active_projects }}</div>
+            <div class="stat-label">Active Projects</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value text-success">{{ stats.completed_projects }}</div>
+            <div class="stat-label">Completed Projects</div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-tile h-100">
+            <div class="stat-value">{{ stats.total_reviews }}</div>
+            <div class="stat-label">Total Reviews</div>
+        </div>
+    </div>
+</div>
+
+<!-- Moderation & Quality Quick Alerts -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <a href="{% url 'accounts:admin_workers' %}?filter=incomplete" class="admin-alert-card text-decoration-none d-block h-100">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="small fw-semibold text-muted">Incomplete Workers</span>
+                <span class="badge rounded-pill text-bg-secondary">{{ stats.incomplete_workers }}</span>
+            </div>
+            <div class="small text-muted">Profiles below 100% completion.</div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a href="{% url 'accounts:admin_workers' %}?filter=reported" class="admin-alert-card text-decoration-none d-block h-100">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="small fw-semibold text-muted">Reported Workers</span>
+                <span class="badge rounded-pill {% if stats.reported_workers %}text-bg-danger{% else %}text-bg-light text-dark{% endif %}">{{ stats.reported_workers }}</span>
+            </div>
+            <div class="small text-muted">Accounts flagged for investigation.</div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a href="{% url 'accounts:admin_reviews' %}?filter=reported" class="admin-alert-card text-decoration-none d-block h-100">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="small fw-semibold text-muted">Reported Reviews</span>
+                <span class="badge rounded-pill {% if stats.reported_reviews %}text-bg-warning{% else %}text-bg-light text-dark{% endif %}">{{ stats.reported_reviews }}</span>
+            </div>
+            <div class="small text-muted">{{ stats.hidden_reviews }} currently hidden.</div>
+        </a>
+    </div>
+</div>
+
+<!-- Recent Service Requests -->
+<div class="dashboard-card mb-4">
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="dashboard-card-title mb-0">
+            <i class="bi bi-clipboard-check text-primary me-2"></i>Recent Service Requests
+        </h2>
+        <a href="{% url 'accounts:admin_requests' %}" class="small fw-semibold text-decoration-none">View all</a>
+    </div>
+    {% if recent_requests %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle small mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Request</th>
+                    <th>Customer</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Date</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sr in recent_requests %}
+                <tr>
+                    <td class="fw-semibold text-dark">{{ sr.title }}</td>
+                    <td class="text-muted">{{ sr.customer.profile.full_name|default:sr.customer.email }}</td>
+                    <td>{{ sr.get_profession_required_display }}</td>
+                    <td><span class="request-status-pill {{ sr.status_style }}">{{ sr.get_status_display }}</span></td>
+                    <td class="text-muted">{{ sr.created_at|date:"M d, Y" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <p class="small text-muted mb-0">No service requests yet.</p>
+    {% endif %}
+</div>
+
+<!-- Recent Admin Activity Log -->
+<div class="dashboard-card">
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="dashboard-card-title mb-0">
+            <i class="bi bi-journal-text text-primary me-2"></i>Recent Platform Activity
+        </h2>
+        <a href="{% url 'accounts:admin_activity_logs' %}" class="small fw-semibold text-decoration-none">Full audit log</a>
+    </div>
+    {% if recent_logs %}
+    <div class="table-responsive">
+        <table class="table align-middle small mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Action</th>
+                    <th>Target</th>
+                    <th>Admin</th>
+                    <th>Time</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in recent_logs %}
+                <tr>
+                    <td class="fw-semibold text-dark">{{ log.get_action_display }}</td>
+                    <td>{{ log.target_label }}</td>
+                    <td class="text-muted">{{ log.admin_user.email|default:"System" }}</td>
+                    <td class="text-muted">{{ log.created_at|date:"M d, g:i A" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <p class="small text-muted mb-0">No administrative actions recorded yet.</p>
+    {% endif %}
+</div>
+{% endblock %}

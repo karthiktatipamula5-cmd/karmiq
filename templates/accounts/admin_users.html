@@ -1,0 +1,116 @@
+{% extends "accounts/admin/_layout.html" %}
+
+{% block title %}User Management — KARMIQ Admin{% endblock %}
+
+{% block admin_content %}
+<div class="mb-4">
+    <h1 class="dashboard-title mb-1">User Management</h1>
+    <p class="text-muted small mb-0">Search customers and workers, review status, and activate or deactivate accounts with a recorded reason.</p>
+</div>
+
+<!-- Search & Filters -->
+<form method="get" class="dashboard-card mb-4">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-5">
+            <label for="userSearchInput" class="form-label small fw-semibold mb-1">Search Name or Email</label>
+            <input type="text" id="userSearchInput" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="e.g. priya or @example.com">
+        </div>
+        <div class="col-sm-4 col-md-3">
+            <label for="userRoleSelect" class="form-label small fw-semibold mb-1">Role</label>
+            <select id="userRoleSelect" name="role" class="form-select form-select-sm">
+                <option value="">All Roles</option>
+                <option value="customer" {% if selected_role == 'customer' %}selected{% endif %}>Customer</option>
+                <option value="worker" {% if selected_role == 'worker' %}selected{% endif %}>Worker</option>
+                <option value="staff" {% if selected_role == 'staff' %}selected{% endif %}>Staff / Admin</option>
+            </select>
+        </div>
+        <div class="col-sm-4 col-md-2">
+            <label for="userStateSelect" class="form-label small fw-semibold mb-1">Status</label>
+            <select id="userStateSelect" name="state" class="form-select form-select-sm">
+                <option value="">All</option>
+                <option value="active" {% if selected_state == 'active' %}selected{% endif %}>Active</option>
+                <option value="inactive" {% if selected_state == 'inactive' %}selected{% endif %}>Inactive</option>
+            </select>
+        </div>
+        <div class="col-sm-4 col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-karmiq-primary btn-sm flex-grow-1">Filter</button>
+            <a href="{% url 'accounts:admin_users' %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">Clear</a>
+        </div>
+    </div>
+</form>
+
+<!-- Users Table -->
+<div class="dashboard-card">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="dashboard-card-title mb-0">Accounts ({{ user_rows|length }})</h2>
+        <span class="small text-muted"><i class="bi bi-lock me-1"></i>Passwords hidden</span>
+    </div>
+    {% if user_rows %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle small mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Registered</th>
+                    <th>Status</th>
+                    <th style="min-width: 240px;">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in user_rows %}
+                <tr>
+                    <td class="fw-semibold text-dark">
+                        {{ row.display_name }}
+                        {% if row.worker_profile_id %}
+                            <div>
+                                <a href="{% url 'workers:profile_detail' row.worker_profile_id %}" class="small text-decoration-none fw-normal">View profile</a>
+                            </div>
+                        {% endif %}
+                    </td>
+                    <td class="text-muted text-break">{{ row.email }}</td>
+                    <td><span class="info-chip info-chip-xs">{{ row.role_label }}</span></td>
+                    <td class="text-muted">{{ row.date_joined|date:"M d, Y" }}</td>
+                    <td>
+                        {% if row.is_active %}
+                            <span class="request-status-pill proj-completed">Active</span>
+                        {% else %}
+                            <span class="request-status-pill proj-cancelled">Inactive</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if row.is_self %}
+                            <span class="small text-muted">Current admin</span>
+                        {% elif row.is_superuser and not user.is_superuser %}
+                            <span class="small text-muted">Superuser only</span>
+                        {% else %}
+                            <form method="post" action="{% url 'accounts:admin_user_toggle_active' row.id %}" class="d-flex gap-1">
+                                {% csrf_token %}
+                                <input
+                                    type="text"
+                                    name="reason"
+                                    class="form-control form-control-sm"
+                                    placeholder="Reason (required)"
+                                    maxlength="500"
+                                    required
+                                >
+                                <button
+                                    type="submit"
+                                    class="btn btn-sm flex-shrink-0 {% if row.is_active %}btn-outline-danger{% else %}btn-outline-success{% endif %} karmiq-subtle-btn"
+                                >
+                                    {% if row.is_active %}Deactivate{% else %}Activate{% endif %}
+                                </button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <p class="small text-muted mb-0">No users matched your search filters.</p>
+    {% endif %}
+</div>
+{% endblock %}

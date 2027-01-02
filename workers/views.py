@@ -342,7 +342,7 @@ def profile_detail(request, pk):
     )
     is_owner = request.user.is_authenticated and request.user.id == worker_profile.user_id
     portfolio_projects = worker_profile.portfolio_projects.prefetch_related('images')
-    reviews = worker_profile.reviews.select_related(
+    reviews = worker_profile.reviews.filter(is_hidden=False).select_related(
         'customer', 'customer__profile', 'project'
     )
     rating_summary = worker_profile.rating_summary

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import admin_views, views
 
 app_name = 'accounts'
 
@@ -33,4 +33,31 @@ urlpatterns = [
         views.notifications_mark_all_read,
         name='notifications_mark_all_read',
     ),
+    # Admin Dashboard & Management System (Staff / Superuser only)
+    path('manage/', admin_views.admin_dashboard, name='admin_dashboard'),
+    path('manage/users/', admin_views.admin_users, name='admin_users'),
+    path(
+        'manage/users/<int:user_id>/toggle-active/',
+        admin_views.admin_user_toggle_active,
+        name='admin_user_toggle_active',
+    ),
+    path('manage/workers/', admin_views.admin_workers, name='admin_workers'),
+    path(
+        'manage/workers/<int:worker_pk>/report/',
+        admin_views.admin_worker_report_action,
+        name='admin_worker_report_action',
+    ),
+    path('manage/requests/', admin_views.admin_requests, name='admin_requests'),
+    path(
+        'manage/requests/<int:request_pk>/status/',
+        admin_views.admin_request_status,
+        name='admin_request_status',
+    ),
+    path('manage/reviews/', admin_views.admin_reviews, name='admin_reviews'),
+    path(
+        'manage/reviews/<int:review_pk>/moderate/',
+        admin_views.admin_review_moderate,
+        name='admin_review_moderate',
+    ),
+    path('manage/logs/', admin_views.admin_activity_logs, name='admin_activity_logs'),
 ]

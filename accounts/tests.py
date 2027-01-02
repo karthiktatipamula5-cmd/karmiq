@@ -412,3 +412,249 @@ class NotificationSystemTests(TestCase):
         self.assertEqual(self.client.post(reverse('accounts:notification_mark_read', args=[n2.pk])).status_code, 404)
         self.assertEqual(self.client.post(reverse('accounts:notification_delete', args=[n2.pk])).status_code, 404)
         self.assertTrue(Notification.objects.filter(pk=n2.pk).exists())
+
+
+class AdminDashboardAndManagementTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from services.models import Project, Quotation, Review, ServiceRequest
+        from workers.models import WorkerProfile
+
+        self.future_date = timezone.localdate() + timedelta(days=5)
+        self.admin_user = User.objects.create_user(
+            username='admin@example.com',
+            email='admin@example.com',
+            password='StrongAdminPass!9',
+            first_name='Admin',
+            is_staff=True,
+        )
+        self.customer = self._create_account('Priya Nair', 'priya.adm@example.com', UserProfile.AccountType.CUSTOMER)
+        self.worker = self._create_account(
+            'Aarav Sharma',
+            'aarav.adm@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+        )
+        self.open_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Ceiling Fan Wiring',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Need two ceiling fans wired.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='House 12',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.OPEN,
+        )
+        self.completed_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Main Switchboard Repair',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Replaced MCB panel.',
+            city='Bengaluru',
+            locality='HSR',
+            full_address='Flat 301',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.COMPLETED,
+        )
+        self.quote = Quotation.objects.create(
+            service_request=self.completed_request,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            estimated_total_price='3000.00',
+            expected_completion_days=2,
+            proposal='Replace old breakers safely.',
+            status=Quotation.Status.ACCEPTED,
+        )
+        self.completed_project = Project.objects.create(
+            customer=self.customer,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            service_request=self.completed_request,
+            accepted_quotation=self.quote,
+            title='Main Switchboard Repair',
+            status=Project.Status.COMPLETED,
+            progress_percentage=100,
+            customer_confirmed=True,
+            expected_completion_date=self.future_date,
+        )
+        self.review = Review.objects.create(
+            project=self.completed_project,
+            customer=self.customer,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            rating=5,
+            comment='Great electrical repair and very clean finish.',
+        )
+
+    def _create_account(self, full_name, email, account_type, profession=''):
+        from workers.models import WorkerProfile
+
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeUserPass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(user=user, profession=profession)
+        return user
+
+    def test_permissions_block_guests_customers_and_workers(self):
+        admin_urls = [
+            reverse('accounts:admin_dashboard'),
+            reverse('accounts:admin_users'),
+            reverse('accounts:admin_workers'),
+            reverse('accounts:admin_requests'),
+            reverse('accounts:admin_reviews'),
+            reverse('accounts:admin_activity_logs'),
+        ]
+        # Guest redirected to login
+        for url in admin_urls:
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 302)
+            self.assertIn(reverse('accounts:login'), res.url)
+
+        # Customer blocked with 403
+        self.client.force_login(self.customer)
+        for url in admin_urls:
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                reverse('accounts:admin_user_toggle_active', args=[self.worker.pk]),
+                {'reason': 'Unauthorized attempt'},
+            ).status_code,
+            403,
+        )
+
+        # Worker blocked with 403
+        self.client.force_login(self.worker)
+        for url in admin_urls:
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                reverse('accounts:admin_review_moderate', args=[self.review.pk]),
+                {'action': 'hide', 'reason': 'Unauthorized attempt'},
+            ).status_code,
+            403,
+        )
+
+    def test_admin_login_redirect_and_live_dashboard_stats(self):
+        login_res = self.client.post(
+            reverse('accounts:login'),
+            {'email': 'admin@example.com', 'password': 'StrongAdminPass!9'},
+        )
+        self.assertRedirects(login_res, reverse('accounts:admin_dashboard'))
+
+        dash = self.client.get(reverse('accounts:admin_dashboard'))
+        self.assertEqual(dash.status_code, 200)
+        stats = dash.context['stats']
+        self.assertEqual(stats['total_users'], 3)
+        self.assertEqual(stats['total_customers'], 1)
+        self.assertEqual(stats['total_workers'], 1)
+        self.assertEqual(stats['total_requests'], 2)
+        self.assertEqual(stats['pending_requests'], 1)
+        self.assertEqual(stats['total_quotations'], 1)
+        self.assertEqual(stats['active_projects'], 0)
+        self.assertEqual(stats['completed_projects'], 1)
+        self.assertEqual(stats['total_reviews'], 1)
+        self.assertEqual(stats['incomplete_workers'], 1)
+
+    def test_user_management_and_password_privacy(self):
+        from .models import AdminActivityLog
+
+        self.client.force_login(self.admin_user)
+        users_page = self.client.get(reverse('accounts:admin_users'), {'q': 'priya', 'role': 'customer'})
+        self.assertEqual(users_page.status_code, 200)
+        self.assertContains(users_page, 'Priya Nair')
+        self.assertNotContains(users_page, 'Aarav Sharma')
+        # Password hash must never be exposed
+        self.assertNotContains(users_page, 'pbkdf2_sha256')
+
+        # Deactivate customer with reason -> logged in AdminActivityLog
+        self.client.post(
+            reverse('accounts:admin_user_toggle_active', args=[self.customer.pk]),
+            {'reason': 'Temporary verification hold'},
+        )
+        self.customer.refresh_from_db()
+        self.assertFalse(self.customer.is_active)
+        self.assertTrue(
+            AdminActivityLog.objects.filter(
+                admin_user=self.admin_user,
+                action=AdminActivityLog.Action.USER_DEACTIVATED,
+                target_id=self.customer.pk,
+            ).exists()
+        )
+
+        # Admin cannot deactivate themselves
+        self.client.post(
+            reverse('accounts:admin_user_toggle_active', args=[self.admin_user.pk]),
+            {'reason': 'Self test'},
+        )
+        self.admin_user.refresh_from_db()
+        self.assertTrue(self.admin_user.is_active)
+
+    def test_worker_report_request_status_and_review_moderation(self):
+        from .models import AdminActivityLog
+
+        self.client.force_login(self.admin_user)
+
+        # Flag & resolve worker report (ratings remain untouched)
+        self.client.post(
+            reverse('accounts:admin_worker_report_action', args=[self.worker.worker_profile.pk]),
+            {'action': 'flag', 'reason': 'Customer complaint under review'},
+        )
+        self.worker.worker_profile.refresh_from_db()
+        self.assertTrue(self.worker.worker_profile.is_reported)
+        self.assertEqual(self.worker.worker_profile.average_rating, 5.0)
+
+        # Admin updates service request to permitted status (cancelled) with audit log
+        self.client.post(
+            reverse('accounts:admin_request_status', args=[self.open_request.pk]),
+            {'status': 'cancelled', 'reason': 'Duplicate request confirmed with customer'},
+        )
+        self.open_request.refresh_from_db()
+        self.assertEqual(self.open_request.status, 'cancelled')
+
+        # Disallowed status override (completed) is rejected
+        self.client.post(
+            reverse('accounts:admin_request_status', args=[self.open_request.pk]),
+            {'status': 'completed', 'reason': 'Invalid shortcut'},
+        )
+        self.open_request.refresh_from_db()
+        self.assertEqual(self.open_request.status, 'cancelled')
+
+        # Hide review -> excluded from public rating summary and profile page
+        self.client.post(
+            reverse('accounts:admin_review_moderate', args=[self.review.pk]),
+            {'action': 'hide', 'reason': 'Contains inappropriate language'},
+        )
+        self.review.refresh_from_db()
+        self.assertTrue(self.review.is_hidden)
+        self.assertEqual(self.worker.worker_profile.total_reviews, 0)
+        self.assertIsNone(self.worker.worker_profile.average_rating)
+        pub_profile = self.client.get(reverse('workers:profile_detail', args=[self.worker.worker_profile.pk]))
+        self.assertNotContains(pub_profile, 'Great electrical repair and very clean finish.')
+
+        # Restore review -> returns to public rating summary & profile page
+        self.client.post(
+            reverse('accounts:admin_review_moderate', args=[self.review.pk]),
+            {'action': 'restore', 'reason': 'Verified after investigation'},
+        )
+        self.review.refresh_from_db()
+        self.assertFalse(self.review.is_hidden)
+        self.assertEqual(self.worker.worker_profile.total_reviews, 1)
+        self.assertEqual(self.worker.worker_profile.average_rating, 5.0)
+
+        # All 4 valid mutations were logged
+        self.assertEqual(AdminActivityLog.objects.count(), 4)
+        logs_page = self.client.get(reverse('accounts:admin_activity_logs'))
+        self.assertContains(logs_page, 'Contains inappropriate language')
+        self.assertContains(logs_page, 'Duplicate request confirmed with customer')

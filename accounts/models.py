@@ -105,3 +105,42 @@ class Notification(models.Model):
     def __str__(self):
         state = 'Read' if self.is_read else 'Unread'
         return f'{self.title} -> {self.recipient} ({state})'
+
+
+class AdminActivityLog(models.Model):
+    """Audit trail recording important administrative actions on KARMIQ."""
+
+    class Action(models.TextChoices):
+        USER_ACTIVATED = 'user_activated', 'User Activated'
+        USER_DEACTIVATED = 'user_deactivated', 'User Deactivated'
+        WORKER_REPORTED = 'worker_reported', 'Worker Account Flagged'
+        WORKER_REPORT_RESOLVED = 'worker_report_resolved', 'Worker Report Resolved'
+        REQUEST_STATUS_UPDATED = 'request_status_updated', 'Service Request Status Updated'
+        REVIEW_HIDDEN = 'review_hidden', 'Review Hidden'
+        REVIEW_RESTORED = 'review_restored', 'Review Restored'
+        REVIEW_REPORTED = 'review_reported', 'Review Flagged'
+        REVIEW_REPORT_RESOLVED = 'review_report_resolved', 'Review Report Resolved'
+
+    admin_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admin_activity_logs',
+    )
+    action = models.CharField(
+        max_length=40,
+        choices=Action.choices,
+    )
+    target_type = models.CharField(max_length=50)
+    target_id = models.PositiveIntegerField(null=True, blank=True)
+    target_label = models.CharField(max_length=200)
+    reason = models.TextField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        admin_name = self.admin_user.email if self.admin_user else 'System'
+        return f'{self.get_action_display()} on {self.target_label} by {admin_name}'

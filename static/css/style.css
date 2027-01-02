@@ -1978,3 +1978,49 @@ body {
         max-width: 88%;
     }
 }
+
+/* ==========================================================================
+   Admin Dashboard & Management Console
+   ========================================================================== */
+.admin-sidebar-card {
+    background-color: #ffffff;
+    border: 1px solid var(--karmiq-border);
+    border-radius: var(--karmiq-radius);
+    padding: 1.25rem;
+}
+
+.admin-nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 10px;
+    color: var(--karmiq-text-muted);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-nav-link:hover {
+    background-color: var(--karmiq-bg-soft);
+    color: var(--karmiq-primary);
+}
+
+.admin-nav-link.active {
+    background-color: var(--karmiq-primary-soft);
+    color: var(--karmiq-primary);
+}
+
+.admin-alert-card {
+    background-color: #ffffff;
+    border: 1px solid var(--karmiq-border);
+    border-radius: var(--karmiq-radius);
+    padding: 1rem 1.15rem;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-alert-card:hover {
+    border-color: #93c5fd;
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
+}

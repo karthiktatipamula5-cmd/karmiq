@@ -62,6 +62,8 @@ class WorkerProfile(models.Model):
         choices=AvailabilityStatus.choices,
         default=AvailabilityStatus.AVAILABLE,
     )
+    is_reported = models.BooleanField(default=False)
+    report_reason = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -140,8 +142,11 @@ class WorkerProfile(models.Model):
 
     @property
     def rating_summary(self):
-        """Compute real average rating and review count from the database."""
-        stats = self.reviews.aggregate(average=Avg('rating'), count=Count('id'))
+        """Compute real average rating and visible review count from the database."""
+        stats = self.reviews.filter(is_hidden=False).aggregate(
+            average=Avg('rating'),
+            count=Count('id'),
+        )
         avg = stats['average']
         return {
             'average': round(float(avg), 1) if avg is not None else None,

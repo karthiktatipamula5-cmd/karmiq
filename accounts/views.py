@@ -52,6 +52,9 @@ def login_page(request):
         if form.is_valid():
             user = form.get_user()
             login(request, user)
+            if user.is_staff or user.is_superuser:
+                messages.success(request, 'Welcome back, Administrator!')
+                return redirect(get_dashboard_url_for_user(user))
             profile = getattr(user, 'profile', None)
             if profile is not None:
                 messages.success(request, f'Welcome back, {profile.full_name}!')
@@ -109,7 +112,7 @@ def worker_dashboard(request):
         'completed': worker_projects_qs.filter(status=Project.Status.COMPLETED).count(),
     }
     recent_projects = worker_projects_qs.select_related('service_request')[:3]
-    worker_reviews = worker_profile.reviews.select_related(
+    worker_reviews = worker_profile.reviews.filter(is_hidden=False).select_related(
         'customer', 'customer__profile', 'project'
     )
     rating_summary = worker_profile.rating_summary

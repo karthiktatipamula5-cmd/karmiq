@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row g-4">
+            <!-- Admin Sidebar -->
+            <aside class="col-lg-3">
+                <div class="admin-sidebar-card">
+                    <div class="d-flex align-items-center gap-2 mb-3 pb-3 border-bottom">
+                        <span class="icon-chip icon-chip-sm accent-blue flex-shrink-0">
+                            <i class="bi bi-shield-lock"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <div class="fw-bold text-dark small">KARMIQ Admin</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">Management Console</div>
+                        </div>
+                    </div>
+                    <nav class="nav flex-row flex-lg-column flex-wrap gap-1" aria-label="Admin navigation">
+                        <a
+                            href="{% url 'accounts:admin_dashboard' %}"
+                            class="admin-nav-link {% if active_nav == 'dashboard' %}active{% endif %}"
+                        >
+                            <i class="bi bi-speedometer2"></i><span>Dashboard</span>
+                        </a>
+                        <a
+                            href="{% url 'accounts:admin_users' %}"
+                            class="admin-nav-link {% if active_nav == 'users' %}active{% endif %}"
+                        >
+                            <i class="bi bi-people"></i><span>Users</span>
+                        </a>
+                        <a
+                            href="{% url 'accounts:admin_workers' %}"
+                            class="admin-nav-link {% if active_nav == 'workers' %}active{% endif %}"
+                        >
+                            <i class="bi bi-person-badge"></i><span>Workers</span>
+                        </a>
+                        <a
+                            href="{% url 'accounts:admin_requests' %}"
+                            class="admin-nav-link {% if active_nav == 'requests' %}active{% endif %}"
+                        >
+                            <i class="bi bi-clipboard-check"></i><span>Service Requests</span>
+                        </a>
+                        <a
+                            href="{% url 'accounts:admin_reviews' %}"
+                            class="admin-nav-link {% if active_nav == 'reviews' %}active{% endif %}"
+                        >
+                            <i class="bi bi-star"></i><span>Reviews</span>
+                        </a>
+                        <a
+                            href="{% url 'accounts:admin_activity_logs' %}"
+                            class="admin-nav-link {% if active_nav == 'logs' %}active{% endif %}"
+                        >
+                            <i class="bi bi-journal-text"></i><span>Activity Logs</span>
+                        </a>
+                    </nav>
+                    <div class="pt-3 mt-3 border-top d-none d-lg-block">
+                        <a href="/admin/" class="small text-muted text-decoration-none">
+                            <i class="bi bi-database me-1"></i>Django Admin Site
+                        </a>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Admin Main Content -->
+            <div class="col-lg-9">
+                {% block admin_content %}{% endblock %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
