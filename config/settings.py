@@ -204,12 +204,20 @@ if HTTPS_ENABLED:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
-# Email
+# Email & Password Reset
+PASSWORD_RESET_TIMEOUT = 60 * 60  # Reset links expire after 1 hour
+DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'KARMIQ <noreply@karmiq.local>')
+
 MAILERS = {
     'default': {
         'BACKEND': os.environ.get(
             'DJANGO_EMAIL_BACKEND',
             'django.core.mail.backends.console.EmailBackend',
         ),
+        'HOST': os.environ.get('DJANGO_EMAIL_HOST', ''),
+        'PORT': int(os.environ.get('DJANGO_EMAIL_PORT', '587')),
+        'USE_TLS': _env_bool('DJANGO_EMAIL_USE_TLS', default=True),
+        'USERNAME': os.environ.get('DJANGO_EMAIL_USER', ''),
+        'PASSWORD': os.environ.get('DJANGO_EMAIL_PASSWORD', ''),
     },
 }

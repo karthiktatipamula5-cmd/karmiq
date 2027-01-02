@@ -2,6 +2,7 @@ import re
 
 from django import forms
 from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.forms import PasswordResetForm, SetPasswordForm
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -349,3 +350,40 @@ class CustomerProfileForm(forms.Form):
                 'updated_at',
             ])
         return self.profile
+
+
+class KarmiqPasswordResetForm(PasswordResetForm):
+    """Bootstrap-styled wrapper around Django's built-in PasswordResetForm."""
+
+    email = forms.EmailField(
+        label='Registered Email Address',
+        max_length=254,
+        widget=forms.EmailInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'you@example.com',
+            'autocomplete': 'email',
+        }),
+    )
+
+
+class KarmiqSetPasswordForm(SetPasswordForm):
+    """Bootstrap-styled wrapper around Django's built-in SetPasswordForm."""
+
+    new_password1 = forms.CharField(
+        label='New Password',
+        strip=False,
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Create a strong new password',
+            'autocomplete': 'new-password',
+        }),
+    )
+    new_password2 = forms.CharField(
+        label='Confirm New Password',
+        strip=False,
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Re-enter your new password',
+            'autocomplete': 'new-password',
+        }),
+    )

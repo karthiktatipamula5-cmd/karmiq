@@ -942,3 +942,108 @@ class CustomerProfileTests(TestCase):
         self.assertEqual(self.other_profile.full_name, 'Arjun Menon')
         self.assertEqual(self.customer_profile.full_name, 'Priya Safe')
         self.assertEqual(self.customer_profile.account_type, UserProfile.AccountType.CUSTOMER)
+
+
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user(
+            username='priya.pr@example.com',
+            email='priya.pr@example.com',
+            password='OldPassword!99',
+        )
+        UserProfile.objects.create(
+            user=self.customer,
+            full_name='Priya Reset',
+            phone_number='9876543210',
+            account_type=UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker = User.objects.create_user(
+            username='aarav.pr@example.com',
+            email='aarav.pr@example.com',
+            password='OldWorkerPassword!99',
+        )
+        UserProfile.objects.create(
+            user=self.worker,
+            full_name='Aarav Reset',
+            phone_number='9123456789',
+            account_type=UserProfile.AccountType.WORKER,
+        )
+
+    def _extract_reset_path(self, email_body):
+        import re
+        match = re.search(r'https?://[^/\s]+(/accounts/password-reset/[^\s]+)', email_body)
+        self.assertIsNotNone(match, msg=f'Reset URL not found in email:\n{email_body}')
+        return match.group(1)
+
+    def test_login_page_has_forgot_password_link(self):
+        res = self.client.get(reverse('accounts:login'))
+        self.assertContains(res, 'Forgot Password?')
+        self.assertContains(res, reverse('accounts:password_reset'))
+
+    def test_unknown_email_does_not_leak_account_existence(self):
+        from django.core import mail
+        mail.outbox.clear()
+
+        known_res = self.client.post(
+            reverse('accounts:password_reset'),
+            {'email': 'priya.pr@example.com'},
+            follow=True,
+        )
+        known_count = len(mail.outbox)
+        mail.outbox.clear()
+
+        unknown_res = self.client.post(
+            reverse('accounts:password_reset'),
+            {'email': 'nobody.here@example.com'},
+            follow=True,
+        )
+        self.assertRedirects(known_res, reverse('accounts:password_reset_done'))
+        self.assertRedirects(unknown_res, reverse('accounts:password_reset_done'))
+        self.assertEqual(known_count, 1)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertContains(unknown_res, 'If an account exists with the email address you entered')
+
+    def test_full_password_reset_flow_for_customer_and_worker(self):
+        from django.core import mail
+
+        for user, old_pw, new_pw in [
+            (self.customer, 'OldPassword!99', 'NewStrongCustPass!2027'),
+            (self.worker, 'OldWorkerPassword!99', 'NewStrongWorkPass!2027'),
+        ]:
+            mail.outbox.clear()
+            self.client.post(reverse('accounts:password_reset'), {'email': user.email})
+            self.assertEqual(len(mail.outbox), 1)
+            reset_path = self._extract_reset_path(mail.outbox[0].body)
+
+            # First GET redirects to Django's token-stripped URL (set-password)
+            confirm_get = self.client.get(reset_path, follow=True)
+            self.assertEqual(confirm_get.status_code, 200)
+            self.assertContains(confirm_get, 'Set a new password')
+            set_url = confirm_get.request['PATH_INFO']
+
+            # Weak & mismatched passwords rejected by Django validators
+            weak_res = self.client.post(set_url, {'new_password1': '12345', 'new_password2': '12345'})
+            self.assertEqual(weak_res.status_code, 200)
+            self.assertIn('new_password2', weak_res.context['form'].errors)
+
+            mismatch_res = self.client.post(set_url, {'new_password1': new_pw, 'new_password2': 'Different!999'})
+            self.assertEqual(mismatch_res.status_code, 200)
+            self.assertIn('new_password2', mismatch_res.context['form'].errors)
+
+            # Valid strong password updates hash and redirects to complete
+            ok_res = self.client.post(set_url, {'new_password1': new_pw, 'new_password2': new_pw})
+            self.assertRedirects(ok_res, reverse('accounts:password_reset_complete'))
+
+            user.refresh_from_db()
+            self.assertFalse(user.check_password(old_pw))
+            self.assertTrue(user.check_password(new_pw))
+
+            # Re-using the same reset link is now invalid
+            reused = self.client.get(reset_path, follow=True)
+            self.assertContains(reused, 'Invalid or expired link')
+
+    def test_invalid_token_shows_expired_message(self):
+        bad_url = reverse('accounts:password_reset_confirm', args=['MQ', 'invalid-token-123'])
+        res = self.client.get(bad_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Invalid or expired link')
