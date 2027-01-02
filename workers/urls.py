@@ -6,6 +6,7 @@ app_name = 'workers'
 
 urlpatterns = [
     path('', views.worker_list, name='list'),
+    path('recommendations/', views.worker_recommendations, name='recommendations'),
     path('profile/', views.my_profile, name='my_profile'),
     path('<int:pk>/', views.profile_detail, name='profile_detail'),
     path('<int:pk>/edit/', views.profile_edit, name='profile_edit'),

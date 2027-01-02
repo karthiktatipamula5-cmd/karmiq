@@ -273,7 +273,23 @@ def request_create(request):
             )
             return redirect('services:request_detail', pk=service_request.pk)
     else:
-        form = ServiceRequestForm()
+        initial = {}
+        profession = request.GET.get('profession', '').strip()
+        if profession in VALID_PROFESSIONS:
+            initial['profession_required'] = profession
+        description = request.GET.get('description', '').strip()
+        if description:
+            initial['description'] = description[:2000]
+        city = request.GET.get('city', '').strip()
+        if city:
+            initial['city'] = city[:100]
+        locality = request.GET.get('locality', '').strip()
+        if locality:
+            initial['locality'] = locality[:150]
+        budget = request.GET.get('budget', '').strip()
+        if budget:
+            initial['estimated_budget'] = budget
+        form = ServiceRequestForm(initial=initial)
 
     context = {
         'form': form,

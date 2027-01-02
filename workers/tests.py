@@ -940,3 +940,334 @@ class FindWorkersTests(TestCase):
         self.assertNotContains(res_unavail, 'Call Worker')
         self.assertNotContains(res_unavail, 'Send Email')
         self.assertContains(res_unavail, 'currently marked')
+
+
+class WorkerRecommendationTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from services.models import Project, Quotation, Review, ServiceRequest
+
+        self.future_date = timezone.localdate() + timedelta(days=5)
+        self.customer = self._create_user('Priya Customer', 'priya.rec@example.com', UserProfile.AccountType.CUSTOMER)
+        self.other_customer = self._create_user('Arjun Customer', 'arjun.rec@example.com', UserProfile.AccountType.CUSTOMER)
+
+        # Ideal Electrician: exact locality+city, matching skills, 5-star review, 8 yrs exp, budget-fit quote
+        self.best_elec = self._create_worker(
+            'Aarav Best',
+            'aarav.rec@example.com',
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            skills='Wiring, Panel Upgrades, LED Lighting',
+            years_of_experience=8,
+            city='Bengaluru',
+            area_locality='Indiranagar',
+            description='Licensed residential electrician specializing in concealed wiring and LED lighting.',
+        )
+        # Second Electrician: different city, fewer matching skills, 2-star review, over-budget quote
+        self.weak_elec = self._create_worker(
+            'Vikram Far',
+            'vikram.rec@example.com',
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            skills='Appliance Repair',
+            years_of_experience=2,
+            city='Delhi',
+            area_locality='Saket',
+            description='General electrical repair technician.',
+        )
+        # Missing-info Electrician: only profession + city set (no skills/experience/reviews/quotes)
+        self.minimal_elec = self._create_worker(
+            'Karan Minimal',
+            'karan.rec@example.com',
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            skills='',
+            years_of_experience=None,
+            city='Bengaluru',
+            area_locality='',
+            description='',
+        )
+        # Bare incomplete Electrician (no skills, no city, no description) -> excluded!
+        self.bare_elec = self._create_worker(
+            'Bare Signup',
+            'bare.rec@example.com',
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            skills='',
+            years_of_experience=None,
+            city='',
+            area_locality='',
+            description='',
+        )
+        # Inactive Electrician -> excluded!
+        self.inactive_elec = self._create_worker(
+            'Inactive Pro',
+            'inactive.rec@example.com',
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            skills='Wiring',
+            city='Bengaluru',
+            is_active=False,
+        )
+        # Wrong category worker (Plumber) -> excluded when Electrician requested!
+        self.plumber = self._create_worker(
+            'Ramesh Plumber',
+            'ramesh.rec@example.com',
+            profession=WorkerProfile.Profession.PLUMBER,
+            skills='Wiring, Pipe Fitting',
+            city='Bengaluru',
+            area_locality='Indiranagar',
+        )
+
+        # Real completed projects, quotes, and reviews
+        sr1 = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Home Wiring Job',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Need concealed wiring and LED lights installed.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='House 10',
+            estimated_budget='5000.00',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.COMPLETED,
+        )
+        q1 = Quotation.objects.create(
+            service_request=sr1,
+            worker=self.best_elec,
+            worker_profile=self.best_elec.worker_profile,
+            estimated_total_price='4500.00',
+            expected_completion_days=3,
+            proposal='Safe concealed copper wiring and lighting setup.',
+            status=Quotation.Status.ACCEPTED,
+        )
+        p1 = Project.objects.create(
+            customer=self.customer,
+            worker=self.best_elec,
+            worker_profile=self.best_elec.worker_profile,
+            service_request=sr1,
+            accepted_quotation=q1,
+            title='Home Wiring Job',
+            status=Project.Status.COMPLETED,
+            progress_percentage=100,
+            customer_confirmed=True,
+            expected_completion_date=self.future_date,
+        )
+        Review.objects.create(
+            project=p1,
+            customer=self.customer,
+            worker=self.best_elec,
+            worker_profile=self.best_elec.worker_profile,
+            rating=5,
+            comment='Excellent neat wiring work and very punctual.',
+        )
+
+        # Second worker has an expensive quote and a 2-star review
+        sr2 = ServiceRequest.objects.create(
+            customer=self.other_customer,
+            title='Office Electrical Job',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Electrical upgrade job.',
+            city='Delhi',
+            locality='Saket',
+            full_address='Suite 2',
+            estimated_budget='10000.00',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.COMPLETED,
+        )
+        q2 = Quotation.objects.create(
+            service_request=sr2,
+            worker=self.weak_elec,
+            worker_profile=self.weak_elec.worker_profile,
+            estimated_total_price='9500.00',
+            expected_completion_days=5,
+            proposal='Full commercial rate quote.',
+            status=Quotation.Status.ACCEPTED,
+        )
+        p2 = Project.objects.create(
+            customer=self.other_customer,
+            worker=self.weak_elec,
+            worker_profile=self.weak_elec.worker_profile,
+            service_request=sr2,
+            accepted_quotation=q2,
+            title='Office Electrical Job',
+            status=Project.Status.COMPLETED,
+            progress_percentage=100,
+            customer_confirmed=True,
+            expected_completion_date=self.future_date,
+        )
+        Review.objects.create(
+            project=p2,
+            customer=self.other_customer,
+            worker=self.weak_elec,
+            worker_profile=self.weak_elec.worker_profile,
+            rating=2,
+            comment='Arrived late and left unfinished cables.',
+        )
+
+        self.open_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Bedroom LED & Wiring',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Need concealed wiring and LED lighting upgrade.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Flat 4',
+            estimated_budget='5000.00',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.OPEN,
+        )
+
+    def _create_user(self, full_name, email, account_type, is_active=True):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeRecPass!9',
+            first_name=full_name.split(' ', 1)[0],
+            is_active=is_active,
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        return user
+
+    def _create_worker(
+        self,
+        full_name,
+        email,
+        profession='',
+        skills='',
+        years_of_experience=None,
+        city='',
+        area_locality='',
+        description='',
+        is_active=True,
+    ):
+        user = self._create_user(full_name, email, UserProfile.AccountType.WORKER, is_active=is_active)
+        WorkerProfile.objects.create(
+            user=user,
+            profession=profession,
+            skills=skills,
+            years_of_experience=years_of_experience,
+            city=city,
+            area_locality=area_locality,
+            description=description,
+        )
+        return user
+
+    def test_recommendation_engine_scoring_ranking_and_exclusions(self):
+        from .recommendations import recommend_workers
+
+        results = recommend_workers(
+            service_category=WorkerProfile.Profession.ELECTRICIAN,
+            work_description='Need concealed wiring and LED lighting installed safely',
+            preferred_location='Indiranagar, Bengaluru',
+            budget='5000',
+        )
+        names = [item.worker.full_name for item in results]
+
+        # Excludes bare incomplete, inactive, and wrong-category workers
+        self.assertNotIn('Bare Signup', names)
+        self.assertNotIn('Inactive Pro', names)
+        self.assertNotIn('Ramesh Plumber', names)
+
+        # Correct ranking: Aarav Best #1 (high score across all 6 factors)
+        self.assertEqual(names[0], 'Aarav Best')
+        best = results[0]
+        self.assertGreaterEqual(best.score, 85)
+        self.assertLessEqual(best.score, 100)
+        self.assertEqual(best.average_rating, 5.0)
+        self.assertEqual(best.total_reviews, 1)
+        self.assertIn('Wiring', best.matched_skills)
+        self.assertTrue(any('Electrician' in r for r in best.reasons))
+        self.assertTrue(any('Indiranagar' in r for r in best.reasons))
+        self.assertTrue(any('budget' in r.lower() for r in best.reasons))
+
+        # Missing-info worker scores safely (0..100) without crashing
+        minimal = next(item for item in results if item.worker.full_name == 'Karan Minimal')
+        self.assertGreaterEqual(minimal.score, 0)
+        self.assertLessEqual(minimal.score, 100)
+        self.assertIsNone(minimal.average_rating)
+        self.assertFalse(minimal.is_profile_complete)
+
+        # Budget-fitting & high-rated worker clearly beats over-budget low-rated worker
+        weak = next(item for item in results if item.worker.full_name == 'Vikram Far')
+        self.assertGreater(best.breakdown['budget'], weak.breakdown['budget'])
+        self.assertGreater(best.breakdown['rating'], weak.breakdown['rating'])
+        self.assertGreater(best.breakdown['location'], weak.breakdown['location'])
+        self.assertGreater(best.score, weak.score)
+
+        # All returned scores are sorted descending
+        scores = [item.score for item in results]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+
+    def test_no_matching_workers_returns_empty_and_friendly_message(self):
+        from .recommendations import recommend_workers
+
+        results = recommend_workers(
+            service_category=WorkerProfile.Profession.PAINTER,
+            work_description='Interior matte painting for 2BHK',
+            preferred_location='Bengaluru',
+        )
+        self.assertEqual(results, [])
+
+        self.client.force_login(self.customer)
+        res = self.client.get(
+            reverse('workers:recommendations'),
+            {
+                'service_category': WorkerProfile.Profession.PAINTER,
+                'work_description': 'Interior matte painting for 2BHK',
+                'preferred_location': 'Bengaluru',
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'No suitable workers found')
+
+    def test_recommendations_view_prefill_validation_and_permissions(self):
+        url = reverse('workers:recommendations')
+
+        # Unauthenticated redirects to login
+        anon = self.client.get(url)
+        self.assertEqual(anon.status_code, 302)
+        self.assertIn(reverse('accounts:login'), anon.url)
+
+        # Workers cannot access customer recommendations page
+        self.client.force_login(self.best_elec)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.logout()
+
+        # Customer gets ranked results via form
+        self.client.force_login(self.customer)
+        res = self.client.get(
+            url,
+            {
+                'service_category': WorkerProfile.Profession.ELECTRICIAN,
+                'work_description': 'Need wiring and LED lighting',
+                'preferred_location': 'Indiranagar, Bengaluru',
+                'budget': '5000',
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Aarav Best')
+        self.assertContains(res, 'Suitability Score')
+        self.assertContains(res, 'Why recommended')
+        self.assertContains(res, 'Post Service Request')
+
+        # Prefill from own ServiceRequest works
+        prefill = self.client.get(url, {'request_id': self.open_request.pk})
+        self.assertEqual(prefill.status_code, 200)
+        self.assertContains(prefill, 'Pre-filled from your service request')
+        self.assertContains(prefill, 'Aarav Best')
+
+        # Cannot prefill from another customer's ServiceRequest
+        self.client.force_login(self.other_customer)
+        other_prefill = self.client.get(url, {'request_id': self.open_request.pk})
+        self.assertEqual(other_prefill.status_code, 200)
+        self.assertNotContains(other_prefill, 'Pre-filled from your service request')
+
+        # Invalid inputs show validation errors
+        bad = self.client.get(url, {'service_category': '', 'work_description': 'Hi', 'budget': '-10'})
+        self.assertEqual(bad.status_code, 200)
+        errors = bad.context['form'].errors
+        self.assertIn('service_category', errors)
+        self.assertIn('work_description', errors)
+        self.assertIn('budget', errors)

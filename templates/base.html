@@ -60,6 +60,12 @@
                         {% if user.profile.is_customer %}
                         <li class="nav-item">
                             <a
+                                class="nav-link {% if request.resolver_match.url_name == 'recommendations' %}active{% endif %}"
+                                href="{% url 'workers:recommendations' %}"
+                            >Recommendations</a>
+                        </li>
+                        <li class="nav-item">
+                            <a
                                 class="nav-link {% if request.resolver_match.url_name == 'request_list' or request.resolver_match.url_name == 'request_create' %}active{% endif %}"
                                 href="{% url 'services:request_list' %}"
                             >My Requests</a>

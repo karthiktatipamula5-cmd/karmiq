@@ -326,6 +326,59 @@ class AvailabilityUpdateForm(forms.Form):
     )
 
 
+class WorkerRecommendationForm(forms.Form):
+    """Validated customer requirements form for worker recommendations."""
+
+    service_category = forms.ChoiceField(
+        label='Required Service Category',
+        required=True,
+        choices=[('', 'Select service category')] + list(WorkerProfile.Profession.choices),
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    work_description = forms.CharField(
+        label='Work Description',
+        required=True,
+        max_length=1500,
+        widget=forms.Textarea(attrs={
+            'class': 'form-control',
+            'rows': 3,
+            'placeholder': 'Describe the work and skills needed (e.g., concealed wiring, LED lighting, switchboard repair)...',
+        }),
+    )
+    preferred_location = forms.CharField(
+        label='Preferred Location',
+        required=False,
+        max_length=150,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'e.g., Indiranagar, Bengaluru',
+        }),
+    )
+    budget = forms.DecimalField(
+        label='Approximate Budget (Optional)',
+        required=False,
+        min_value=1,
+        max_value=10000000,
+        decimal_places=2,
+        max_digits=10,
+        widget=forms.NumberInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'e.g., 5000',
+            'min': '1',
+            'step': '0.01',
+        }),
+    )
+
+    def clean_work_description(self):
+        desc = self.cleaned_data['work_description'].strip()
+        if len(desc) < 5:
+            raise ValidationError('Please describe the work briefly (at least 5 characters).')
+        return desc
+
+    def clean_preferred_location(self):
+        return ' '.join(self.cleaned_data.get('preferred_location', '').split())
+
+
 class PortfolioProjectForm(forms.ModelForm):
     """Form for creating and editing worker portfolio projects with multiple images."""
 

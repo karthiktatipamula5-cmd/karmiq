@@ -8,16 +8,18 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from accounts.decorators import get_dashboard_url_for_user, worker_required
+from accounts.decorators import customer_required, get_dashboard_url_for_user, worker_required
 from accounts.models import UserProfile
 
 from .forms import (
     AvailabilityUpdateForm,
     PortfolioProjectForm,
     WorkerProfileForm,
+    WorkerRecommendationForm,
     WorkerSearchForm,
 )
 from .models import PortfolioImage, PortfolioProject, WorkerProfile
+from .recommendations import WEIGHTS, recommend_workers
 
 WORKERS_PER_PAGE = 9
 
@@ -522,3 +524,63 @@ def portfolio_image_delete(request, project_pk, image_pk):
     image.delete()
     messages.success(request, 'Gallery image removed.')
     return redirect('workers:portfolio_edit', project_pk=project.pk)
+
+
+@customer_required
+def worker_recommendations(request):
+    """Recommend ranked workers using the transparent weighted scoring module."""
+    from services.models import ServiceRequest
+
+    results = None
+    submitted = False
+    source_request = None
+
+    if request.method == 'GET' and any(
+        key in request.GET for key in ('service_category', 'work_description', 'preferred_location', 'budget')
+    ):
+        form = WorkerRecommendationForm(request.GET)
+        submitted = True
+        if form.is_valid():
+            results = recommend_workers(
+                service_category=form.cleaned_data['service_category'],
+                work_description=form.cleaned_data['work_description'],
+                preferred_location=form.cleaned_data['preferred_location'],
+                budget=form.cleaned_data['budget'],
+            )
+    else:
+        initial = {}
+        request_id = request.GET.get('request_id', '').strip()
+        if request_id.isdigit():
+            # Strict privacy: customers can only prefill from their own ServiceRequest.
+            source_request = ServiceRequest.objects.filter(
+                pk=int(request_id), customer=request.user
+            ).first()
+            if source_request is not None:
+                initial = {
+                    'service_category': source_request.profession_required,
+                    'work_description': source_request.description,
+                    'preferred_location': f'{source_request.locality}, {source_request.city}',
+                    'budget': source_request.estimated_budget,
+                }
+                form = WorkerRecommendationForm(data=initial)
+                submitted = True
+                if form.is_valid():
+                    results = recommend_workers(
+                        service_category=form.cleaned_data['service_category'],
+                        work_description=form.cleaned_data['work_description'],
+                        preferred_location=form.cleaned_data['preferred_location'],
+                        budget=form.cleaned_data['budget'],
+                    )
+            else:
+                form = WorkerRecommendationForm()
+        else:
+            form = WorkerRecommendationForm()
+
+    context = {
+        'form': form,
+        'results': results,
+        'submitted': submitted,
+        'weights': WEIGHTS,
+        'source_request': source_request,
+    }
+    return render(request, 'workers/recommendations.html', context)
