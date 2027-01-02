@@ -63,7 +63,7 @@ class AuthenticationAndRoleTests(TestCase):
     def test_worker_registration_creates_hashed_user_and_profile(self):
         payload = {**self.worker_data, 'email': 'Aarav@Example.COM'}
         response = self.client.post(reverse('accounts:register'), payload)
-        self.assertRedirects(response, reverse('accounts:verification_pending'))
+        self.assertRedirects(response, reverse('accounts:login'))
 
         user = User.objects.get(email='aarav@example.com')
         self.assertEqual(user.username, 'aarav@example.com')
@@ -76,7 +76,7 @@ class AuthenticationAndRoleTests(TestCase):
 
     def test_customer_registration_creates_profile(self):
         response = self.client.post(reverse('accounts:register'), self.customer_data)
-        self.assertRedirects(response, reverse('accounts:verification_pending'))
+        self.assertRedirects(response, reverse('accounts:login'))
 
         user = User.objects.get(email='priya@example.com')
         self.assertTrue(user.check_password(self.customer_data['password']))
@@ -870,11 +870,7 @@ class CustomerProfileTests(TestCase):
         self.assertEqual(edit_get.context['form'].initial['full_name'], 'Priya Nair')
         self.assertEqual(edit_get.context['form'].initial['phone_number'], '9876543210')
 
-        # Save valid updates (including changing email -> requires re-verification first)
-        import re
-        from django.core import mail
-        mail.outbox.clear()
-
+        # Save valid updates (when REQUIRE_EMAIL_VERIFICATION=False, stays on profile page)
         edit_post = self.client.post(
             reverse('accounts:customer_profile_edit'),
             {
@@ -887,17 +883,11 @@ class CustomerProfileTests(TestCase):
             },
             follow=True,
         )
-        self.assertRedirects(edit_post, reverse('accounts:verification_pending'))
-        self.assertEqual(len(mail.outbox), 1)
-        match = re.search(r'https?://[^/\s]+(/accounts/verify-email/[^\s]+)', mail.outbox[0].body)
-        self.assertIsNotNone(match)
-        verified_page = self.client.get(match.group(1), follow=True)
-        self.assertContains(verified_page, 'verified')
-
-        prof_after = self.client.get(reverse('accounts:customer_profile'))
-        self.assertContains(prof_after, 'Priya K. Nair')
-        self.assertContains(prof_after, 'Hyderabad')
-        self.assertContains(prof_after, 'Flat 302, Green Residency')
+        self.assertRedirects(edit_post, reverse('accounts:customer_profile'))
+        self.assertContains(edit_post, 'Your profile has been updated successfully.')
+        self.assertContains(edit_post, 'Priya K. Nair')
+        self.assertContains(edit_post, 'Hyderabad')
+        self.assertContains(edit_post, 'Flat 302, Green Residency')
 
         self.customer.refresh_from_db()
         self.customer_profile.refresh_from_db()
@@ -1075,6 +1065,7 @@ class PasswordResetTests(TestCase):
         self.assertContains(res, 'Invalid or expired link')
 
 
+@override_settings(REQUIRE_EMAIL_VERIFICATION=True)
 class EmailVerificationTests(TestCase):
     def setUp(self):
         from django.core.cache import cache
@@ -1288,6 +1279,54 @@ class EmailVerificationTests(TestCase):
         ok_resend = self.client.post(reverse('accounts:resend_verification'), follow=True)
         self.assertRedirects(ok_resend, reverse('accounts:verification_pending'))
         self.assertEqual(len(mail.outbox), 1)
+
+
+class EmailVerificationDisabledByDefaultTests(TestCase):
+    def test_new_customer_and_worker_can_register_login_and_access_dashboards_without_email(self):
+        from django.conf import settings
+        from django.core import mail
+        self.assertFalse(settings.REQUIRE_EMAIL_VERIFICATION)
+        mail.outbox.clear()
+
+        # Customer registers -> no email sent, goes to login -> accesses dashboard & profile
+        cust_reg = self.client.post(reverse('accounts:register'), {
+            'full_name': 'Direct Customer',
+            'email': 'direct.cust@example.com',
+            'phone_number': '9876543210',
+            'account_type': UserProfile.AccountType.CUSTOMER,
+            'password': 'StrongDirectPass!9',
+            'confirm_password': 'StrongDirectPass!9',
+        })
+        self.assertRedirects(cust_reg, reverse('accounts:login'))
+        self.assertEqual(len(mail.outbox), 0)
+
+        cust_login = self.client.post(reverse('accounts:login'), {
+            'email': 'direct.cust@example.com',
+            'password': 'StrongDirectPass!9',
+        })
+        self.assertRedirects(cust_login, reverse('accounts:customer_dashboard'))
+        self.assertEqual(self.client.get(reverse('accounts:customer_dashboard')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('accounts:customer_profile')).status_code, 200)
+        self.client.post(reverse('accounts:logout'))
+
+        # Worker registers -> no email sent, goes to login -> accesses dashboard
+        work_reg = self.client.post(reverse('accounts:register'), {
+            'full_name': 'Direct Worker',
+            'email': 'direct.work@example.com',
+            'phone_number': '9123456789',
+            'account_type': UserProfile.AccountType.WORKER,
+            'password': 'StrongDirectPass!9',
+            'confirm_password': 'StrongDirectPass!9',
+        })
+        self.assertRedirects(work_reg, reverse('accounts:login'))
+        self.assertEqual(len(mail.outbox), 0)
+
+        work_login = self.client.post(reverse('accounts:login'), {
+            'email': 'direct.work@example.com',
+            'password': 'StrongDirectPass!9',
+        })
+        self.assertRedirects(work_login, reverse('accounts:worker_dashboard'))
+        self.assertEqual(self.client.get(reverse('accounts:worker_dashboard')).status_code, 200)
 
 
 class AdminPaginationTests(TestCase):

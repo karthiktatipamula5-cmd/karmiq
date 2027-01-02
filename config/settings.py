@@ -179,6 +179,10 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024   # 5 MB
 # Authentication & Messages
 LOGIN_URL = 'accounts:login'
 
+# Feature flag: require email verification before login/dashboard access.
+# Set REQUIRE_EMAIL_VERIFICATION=True in env once real email delivery is configured.
+REQUIRE_EMAIL_VERIFICATION = _env_bool('REQUIRE_EMAIL_VERIFICATION', default=False)
+
 MESSAGE_TAGS = {
     message_constants.ERROR: 'danger',
 }

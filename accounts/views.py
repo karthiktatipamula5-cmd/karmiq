@@ -1,5 +1,6 @@
 import hashlib
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
@@ -43,19 +44,25 @@ def register_page(request):
         form = RegistrationForm(request.POST)
         if form.is_valid():
             user = form.save()
-            request.session['pending_verification_email'] = user.email
-            sent, err = send_verification_email(request, user, enforce_limit=False)
-            if sent:
-                messages.success(
-                    request,
-                    'Account created! Please check your email and click the verification link to activate your account.',
-                )
-            else:
-                messages.warning(
-                    request,
-                    f'Account created, but {err[0].lower() + err[1:] if err else "we could not send the verification email right now."}',
-                )
-            return redirect('accounts:verification_pending')
+            if getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False):
+                request.session['pending_verification_email'] = user.email
+                sent, err = send_verification_email(request, user, enforce_limit=False)
+                if sent:
+                    messages.success(
+                        request,
+                        'Account created! Please check your email and click the verification link to activate your account.',
+                    )
+                else:
+                    messages.warning(
+                        request,
+                        f'Account created, but {err[0].lower() + err[1:] if err else "we could not send the verification email right now."}',
+                    )
+                return redirect('accounts:verification_pending')
+            messages.success(
+                request,
+                'Your KARMIQ account has been created. You can log in now.',
+            )
+            return redirect('accounts:login')
     else:
         initial = {}
         requested_role = request.GET.get('role', '').strip().lower()
@@ -106,7 +113,7 @@ def login_page(request):
                 return redirect(get_dashboard_url_for_user(user))
             profile = getattr(user, 'profile', None)
             if profile is not None:
-                if not profile.email_verified:
+                if getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False) and not profile.email_verified:
                     request.session['pending_verification_email'] = user.email
                     messages.warning(
                         request,
@@ -275,7 +282,7 @@ def customer_profile_edit(request):
         form = CustomerProfileForm(request.POST, user=request.user, profile=profile)
         if form.is_valid():
             _, email_changed = form.save()
-            if email_changed:
+            if email_changed and getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False):
                 request.session['pending_verification_email'] = request.user.email
                 sent, err = send_verification_email(request, request.user, enforce_limit=False)
                 if sent:

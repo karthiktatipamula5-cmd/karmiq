@@ -93,7 +93,7 @@ class WorkerProfileTests(TestCase):
                 'confirm_password': 'SafeWorkerPass!42',
             },
         )
-        self.assertRedirects(response, reverse('accounts:verification_pending'))
+        self.assertRedirects(response, reverse('accounts:login'))
         user = User.objects.get(email='karan@example.com')
         self.assertTrue(hasattr(user, 'worker_profile'))
         self.assertEqual(user.worker_profile.full_name, 'Karan Patel')
