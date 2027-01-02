@@ -107,7 +107,13 @@ _explicit_email_backend = (
     os.environ.get('EMAIL_BACKEND') or os.environ.get('DJANGO_EMAIL_BACKEND') or ''
 ).strip()
 if _explicit_email_backend:
-    _email_backend = _explicit_email_backend
+    if (
+        _explicit_email_backend == 'django.core.mail.backends.smtp.EmailBackend'
+        and not (_email_host_user and _email_host_password)
+    ):
+        _email_backend = 'django.core.mail.backends.console.EmailBackend'
+    else:
+        _email_backend = _explicit_email_backend
 elif _email_host_user and _email_host_password:
     _email_backend = 'django.core.mail.backends.smtp.EmailBackend'
 else:

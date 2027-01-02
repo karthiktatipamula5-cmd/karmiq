@@ -9,7 +9,11 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .email_verification import send_verification_email, verify_token
+from .email_verification import (
+    can_send_verification_email,
+    send_verification_email,
+    verify_token,
+)
 
 User = get_user_model()
 
@@ -39,12 +43,18 @@ def register_page(request):
         form = RegistrationForm(request.POST)
         if form.is_valid():
             user = form.save()
-            send_verification_email(request, user, enforce_limit=False)
             request.session['pending_verification_email'] = user.email
-            messages.success(
-                request,
-                'Account created! Please check your email and click the verification link to activate your account.',
-            )
+            sent, err = send_verification_email(request, user, enforce_limit=False)
+            if sent:
+                messages.success(
+                    request,
+                    'Account created! Please check your email and click the verification link to activate your account.',
+                )
+            else:
+                messages.warning(
+                    request,
+                    f'Account created, but {err[0].lower() + err[1:] if err else "we could not send the verification email right now."}',
+                )
             return redirect('accounts:verification_pending')
     else:
         initial = {}
@@ -266,12 +276,18 @@ def customer_profile_edit(request):
         if form.is_valid():
             _, email_changed = form.save()
             if email_changed:
-                send_verification_email(request, request.user, enforce_limit=False)
                 request.session['pending_verification_email'] = request.user.email
-                messages.warning(
-                    request,
-                    'Profile saved. Because you changed your email address, please verify your new email to continue.',
-                )
+                sent, err = send_verification_email(request, request.user, enforce_limit=False)
+                if sent:
+                    messages.warning(
+                        request,
+                        'Profile saved. Because you changed your email address, please verify your new email to continue.',
+                    )
+                else:
+                    messages.warning(
+                        request,
+                        f'Profile saved. Because you changed your email address, verification is required — {err}',
+                    )
                 return redirect('accounts:verification_pending')
             messages.success(request, 'Your profile has been updated successfully.')
             return redirect('accounts:customer_profile')
@@ -364,15 +380,20 @@ def resend_verification(request):
         if candidate is not None:
             profile = getattr(candidate, 'profile', None)
             if profile is not None and not profile.email_verified:
-                sent, err = send_verification_email(request, candidate, enforce_limit=True)
-                if not sent:
-                    messages.warning(request, err)
+                allowed, limit_err = can_send_verification_email(candidate.email)
+                if not allowed:
+                    messages.warning(request, limit_err)
                     return render(
                         request,
                         'accounts/resend_verification.html',
                         {'email_value': raw_email},
                         status=429,
                     )
+                sent, err = send_verification_email(request, candidate, enforce_limit=False)
+                if not sent:
+                    request.session['pending_verification_email'] = raw_email
+                    messages.warning(request, err)
+                    return redirect('accounts:verification_pending')
 
         request.session['pending_verification_email'] = raw_email
         messages.success(

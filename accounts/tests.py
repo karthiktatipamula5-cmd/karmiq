@@ -1237,6 +1237,58 @@ class EmailVerificationTests(TestCase):
         self.assertFalse(user.profile.email_verified)
         self.assertEqual(len(mail.outbox), 1)
 
+    def test_registration_and_resend_survive_smtp_failure_and_log_exception(self):
+        import smtplib
+        from unittest.mock import patch
+
+        with (
+            patch('accounts.email_verification.send_mail', side_effect=smtplib.SMTPConnectError(421, b'blocked')),
+            self.assertLogs('accounts.email_verification', level='ERROR') as log_ctx,
+        ):
+            reg_res = self.client.post(
+                reverse('accounts:register'),
+                {
+                    'full_name': 'SMTP Outage User',
+                    'email': 'outage.ver@example.com',
+                    'phone_number': '9876543210',
+                    'account_type': UserProfile.AccountType.CUSTOMER,
+                    'password': 'StrongVerifyPass!9',
+                    'confirm_password': 'StrongVerifyPass!9',
+                },
+                follow=True,
+            )
+
+        # Must NOT return HTTP 500; user stays unverified and sees helpful warning.
+        self.assertRedirects(reg_res, reverse('accounts:verification_pending'))
+        self.assertContains(reg_res, 'could not send the verification email')
+        self.assertTrue(any('Failed to send verification email' in line for line in log_ctx.output))
+
+        user = User.objects.get(email='outage.ver@example.com')
+        self.assertFalse(user.profile.email_verified)
+
+        # Dashboard stays blocked until actually verified.
+        self.client.force_login(user)
+        self.assertRedirects(
+            self.client.get(reverse('accounts:customer_dashboard')),
+            reverse('accounts:verification_pending'),
+        )
+
+        # Failed resend also handles SMTP error gracefully without HTTP 500 or 429 lockout.
+        with (
+            patch('accounts.email_verification.send_mail', side_effect=OSError('Network unreachable')),
+            self.assertLogs('accounts.email_verification', level='ERROR'),
+        ):
+            resend_res = self.client.post(reverse('accounts:resend_verification'), follow=True)
+        self.assertRedirects(resend_res, reverse('accounts:verification_pending'))
+        self.assertContains(resend_res, 'could not send the verification email')
+
+        # Because the failed send did NOT record a cooldown, retrying succeeds cleanly once SMTP recovers.
+        from django.core import mail
+        mail.outbox.clear()
+        ok_resend = self.client.post(reverse('accounts:resend_verification'), follow=True)
+        self.assertRedirects(ok_resend, reverse('accounts:verification_pending'))
+        self.assertEqual(len(mail.outbox), 1)
+
 
 class AdminPaginationTests(TestCase):
     def setUp(self):

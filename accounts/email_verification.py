@@ -6,6 +6,7 @@ Resend requests are rate-limited via Django's cache using hashed keys.
 """
 
 import hashlib
+import logging
 
 from django.conf import settings
 from django.core import signing
@@ -13,6 +14,8 @@ from django.core.cache import cache
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.urls import reverse
+
+logger = logging.getLogger(__name__)
 
 TOKEN_SALT = 'karmiq-email-verification'
 TOKEN_MAX_AGE_SECONDS = 60 * 60 * 24  # 24 hours
@@ -94,12 +97,24 @@ def send_verification_email(request, user, enforce_limit=False):
     subject = 'Verify your KARMIQ email address'
     body = render_to_string('accounts/verification_email.txt', context)
 
-    send_mail(
-        subject=subject,
-        message=body,
-        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'KARMIQ <noreply@karmiq.local>'),
-        recipient_list=[user.email],
-        fail_silently=False,
-    )
+    try:
+        send_mail(
+            subject=subject,
+            message=body,
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'KARMIQ <noreply@karmiq.local>'),
+            recipient_list=[user.email],
+            fail_silently=False,
+        )
+    except Exception:
+        logger.exception(
+            'Failed to send verification email for user_id=%s using mailer backend=%s',
+            user.pk,
+            getattr(settings, 'MAILERS', {}).get('default', {}).get('BACKEND', 'unknown'),
+        )
+        return (
+            False,
+            'We could not send the verification email right now. Please try Resend Verification Email shortly.',
+        )
+
     record_verification_email_sent(user.email)
     return True, ''
