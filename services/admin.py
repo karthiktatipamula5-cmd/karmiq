@@ -1,6 +1,8 @@
 from django.contrib import admin
 
 from .models import (
+    Conversation,
+    Message,
     Project,
     ProjectUpdate,
     ProjectUpdateImage,
@@ -94,3 +96,28 @@ class ReviewAdmin(admin.ModelAdmin):
     list_filter = ('rating', 'created_at')
     search_fields = ('project__title', 'comment', 'worker_profile__user__profile__full_name', 'customer__email')
     readonly_fields = ('created_at', 'updated_at')
+
+
+class MessageInline(admin.TabularInline):
+    model = Message
+    extra = 0
+    fields = ('sender', 'body', 'is_read', 'created_at')
+    readonly_fields = ('sender', 'body', 'is_read', 'created_at')
+    can_delete = False
+
+
+@admin.register(Conversation)
+class ConversationAdmin(admin.ModelAdmin):
+    list_display = ('id', 'customer', 'worker', 'service_request', 'project', 'updated_at')
+    list_filter = ('created_at', 'updated_at')
+    search_fields = ('customer__email', 'worker__email', 'service_request__title', 'project__title')
+    readonly_fields = ('created_at', 'updated_at')
+    inlines = [MessageInline]
+
+
+@admin.register(Message)
+class MessageAdmin(admin.ModelAdmin):
+    list_display = ('id', 'conversation', 'sender', 'is_read', 'created_at')
+    list_filter = ('is_read', 'created_at')
+    search_fields = ('body', 'sender__email')
+    readonly_fields = ('created_at',)

@@ -25,6 +25,7 @@ from .forms import (
     AvailableJobsFilterForm,
     ElectricalEstimatorForm,
     FlooringEstimatorForm,
+    MessageForm,
     PaintingEstimatorForm,
     PlumbingEstimatorForm,
     ProjectUpdateForm,
@@ -51,6 +52,8 @@ from .voice_assistant import (
     normalize_language,
 )
 from .models import (
+    Conversation,
+    Message,
     Project,
     ProjectUpdate,
     Quotation,
@@ -1725,3 +1728,380 @@ def voice_interpret(request):
     result = interpret_voice_command(raw_text, language=language, user=request.user)
     status_code = 200 if result['ok'] else 400
     return JsonResponse(result, status=status_code)
+
+
+# ==========================================================================
+# Customer–Worker Messaging System
+# ==========================================================================
+
+def _display_name_for(user):
+    profile = getattr(user, 'profile', None)
+    if profile and profile.full_name:
+        return profile.full_name
+    return user.get_full_name() or user.email or user.username
+
+
+def _avatar_info_for(user):
+    """Return profile picture URL (for workers) and initials for display."""
+    name = _display_name_for(user)
+    parts = name.split()
+    if len(parts) >= 2:
+        initials = (parts[0][0] + parts[-1][0]).upper()
+    elif parts:
+        initials = parts[0][:2].upper()
+    else:
+        initials = 'U'
+
+    photo_url = ''
+    wp = getattr(user, 'worker_profile', None)
+    if wp and wp.profile_picture:
+        try:
+            photo_url = wp.profile_picture.url
+        except ValueError:
+            photo_url = ''
+    return name, initials, photo_url
+
+
+def _serialize_message(msg, viewer_id):
+    return {
+        'id': msg.pk,
+        'body': msg.body,
+        'sender_id': msg.sender_id,
+        'sender_name': _display_name_for(msg.sender),
+        'is_mine': msg.sender_id == viewer_id,
+        'is_read': msg.is_read,
+        'timestamp': timezone.localtime(msg.created_at).strftime('%b %d, %I:%M %p'),
+    }
+
+
+def _check_conversation_participant(request, conversation):
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path(), reverse('accounts:login'))
+    if request.user.id not in (conversation.customer_id, conversation.worker_id):
+        return _forbidden_response(
+            request,
+            'You do not have permission to view this conversation.',
+            required_role_label='Conversation Participant',
+        )
+    return None
+
+
+@login_required
+def messages_inbox(request):
+    """Display all conversations belonging to the logged-in customer or worker."""
+    profile = getattr(request.user, 'profile', None)
+    if profile is None:
+        return _forbidden_response(
+            request,
+            'A Customer or Worker profile is required to use messaging.',
+            required_role_label='Customer or Worker',
+        )
+
+    conversations = (
+        Conversation.objects.filter(Q(customer=request.user) | Q(worker=request.user))
+        .select_related(
+            'customer',
+            'customer__profile',
+            'worker',
+            'worker__profile',
+            'worker__worker_profile',
+            'service_request',
+            'project',
+        )
+        .annotate(
+            unread_count=Count(
+                'messages',
+                filter=Q(messages__is_read=False) & ~Q(messages__sender=request.user),
+            )
+        )
+        .order_by('-updated_at', '-id')
+    )
+
+    items = []
+    total_unread = 0
+    for conv in conversations:
+        other = conv.other_participant(request.user)
+        other_name, other_initials, other_photo = _avatar_info_for(other)
+        other_role = 'Worker' if other.id == conv.worker_id else 'Customer'
+        last_msg = conv.last_message
+        total_unread += conv.unread_count
+        items.append({
+            'conversation': conv,
+            'other_name': other_name,
+            'other_initials': other_initials,
+            'other_photo': other_photo,
+            'other_role': other_role,
+            'last_message': last_msg,
+            'unread_count': conv.unread_count,
+        })
+
+    context = {
+        'conversation_items': items,
+        'total_unread': total_unread,
+    }
+    return render(request, 'services/messages_inbox.html', context)
+
+
+@login_required
+@require_POST
+def conversation_start(request):
+    """Safely get-or-create a conversation tied to a project, request, or worker."""
+    profile = getattr(request.user, 'profile', None)
+    if profile is None:
+        return _forbidden_response(
+            request,
+            'A Customer or Worker profile is required to start conversations.',
+            required_role_label='Customer or Worker',
+        )
+
+    project_id = (request.POST.get('project_id') or '').strip()
+    request_id = (request.POST.get('request_id') or '').strip()
+    worker_id = (request.POST.get('worker_id') or '').strip()
+    worker_profile_id = (request.POST.get('worker_profile_id') or '').strip()
+
+    customer = None
+    worker = None
+    service_request = None
+    project = None
+
+    if project_id.isdigit():
+        project = get_object_or_404(
+            Project.objects.select_related('customer', 'worker', 'service_request'),
+            pk=int(project_id),
+        )
+        if request.user.id not in (project.customer_id, project.worker_id):
+            return _forbidden_response(
+                request,
+                'Only participants of this project can start a conversation.',
+                required_role_label='Project Participant',
+            )
+        customer = project.customer
+        worker = project.worker
+        service_request = project.service_request
+
+    elif request_id.isdigit():
+        service_request = get_object_or_404(
+            ServiceRequest.objects.select_related('customer', 'selected_worker', 'selected_worker__user'),
+            pk=int(request_id),
+        )
+        if profile.is_customer:
+            if service_request.customer_id != request.user.id:
+                return _forbidden_response(
+                    request,
+                    'You can only message workers about your own service requests.',
+                    required_role_label='Request Owner',
+                )
+            customer = request.user
+            if worker_id.isdigit():
+                wp = get_object_or_404(
+                    WorkerProfile.objects.select_related('user', 'user__profile'),
+                    user_id=int(worker_id),
+                    user__is_active=True,
+                    user__profile__account_type=UserProfile.AccountType.WORKER,
+                )
+                worker = wp.user
+            elif service_request.selected_worker:
+                worker = service_request.selected_worker.user
+            else:
+                messages.warning(request, 'Please select a worker to message.')
+                return redirect('services:request_detail', pk=service_request.pk)
+        elif profile.is_worker:
+            if service_request.customer_id == request.user.id:
+                return _forbidden_response(
+                    request,
+                    'You cannot message yourself.',
+                    required_role_label='Customer or Other Worker',
+                )
+            # Workers may message only on open/discoverable requests or where they quoted / were selected.
+            is_involved = (
+                service_request.is_available_for_quotation
+                or (service_request.selected_worker and service_request.selected_worker.user_id == request.user.id)
+                or service_request.quotations.filter(worker=request.user).exists()
+            )
+            if not is_involved:
+                return _forbidden_response(
+                    request,
+                    'You do not have permission to message this customer about this request.',
+                    required_role_label='Assigned or Quoting Worker',
+                )
+            customer = service_request.customer
+            worker = request.user
+
+    elif worker_profile_id.isdigit():
+        if not profile.is_customer:
+            return _forbidden_response(
+                request,
+                'Only customer accounts can start a direct message from a worker profile.',
+                required_role_label='Customer',
+            )
+        wp = get_object_or_404(
+            WorkerProfile.objects.select_related('user', 'user__profile'),
+            pk=int(worker_profile_id),
+            user__is_active=True,
+            user__profile__account_type=UserProfile.AccountType.WORKER,
+        )
+        if wp.user_id == request.user.id:
+            return _forbidden_response(
+                request,
+                'You cannot message yourself.',
+                required_role_label='Customer',
+            )
+        customer = request.user
+        worker = wp.user
+
+    else:
+        messages.error(request, 'Could not determine who to message.')
+        return redirect('services:inbox')
+
+    # Prevent duplicate conversations using atomic lookup + UniqueConstraint guard.
+    with transaction.atomic():
+        if service_request is not None:
+            conversation = Conversation.objects.filter(
+                customer=customer,
+                worker=worker,
+                service_request=service_request,
+            ).first()
+            if conversation is None:
+                conversation, _ = Conversation.objects.get_or_create(
+                    customer=customer,
+                    worker=worker,
+                    service_request=service_request,
+                    defaults={'project': project},
+                )
+            elif project is not None and conversation.project_id is None:
+                conversation.project = project
+                conversation.save(update_fields=['project', 'updated_at'])
+        else:
+            conversation, _ = Conversation.objects.get_or_create(
+                customer=customer,
+                worker=worker,
+                service_request=None,
+                defaults={'project': project},
+            )
+
+    return redirect('services:conversation_detail', pk=conversation.pk)
+
+
+def conversation_detail(request, pk):
+    """View a private conversation and send new messages (no edit/delete allowed)."""
+    conversation = get_object_or_404(
+        Conversation.objects.select_related(
+            'customer',
+            'customer__profile',
+            'worker',
+            'worker__profile',
+            'worker__worker_profile',
+            'service_request',
+            'project',
+        ),
+        pk=pk,
+    )
+    denied = _check_conversation_participant(request, conversation)
+    if denied is not None:
+        return denied
+
+    wants_json = 'application/json' in request.headers.get('Accept', '')
+
+    if request.method == 'POST':
+        form = MessageForm(request.POST)
+        if form.is_valid():
+            recipient = conversation.other_participant(request.user)
+            sender_name = _display_name_for(request.user)
+            conv_url = reverse('services:conversation_detail', args=[conversation.pk])
+            with transaction.atomic():
+                msg = form.save(commit=False)
+                msg.conversation = conversation
+                msg.sender = request.user
+                msg.is_read = False
+                msg.save()
+
+                conversation.updated_at = timezone.now()
+                conversation.save(update_fields=['updated_at'])
+
+                preview = msg.body[:140] + ('...' if len(msg.body) > 140 else '')
+                Notification.objects.create(
+                    recipient=recipient,
+                    title=f'New Message from {sender_name}',
+                    message=preview,
+                    link=conv_url,
+                    notification_type=Notification.Type.INFO,
+                    category=Notification.Category.MESSAGE,
+                )
+
+            if wants_json:
+                return JsonResponse({
+                    'ok': True,
+                    'message': _serialize_message(msg, request.user.id),
+                }, status=201)
+            return redirect('services:conversation_detail', pk=conversation.pk)
+
+        if wants_json:
+            first_error = next(iter(form.errors.get('body', ['Invalid message.'])))
+            return JsonResponse({'ok': False, 'error': first_error}, status=400)
+    else:
+        form = MessageForm()
+
+    # Mark incoming unread messages & linked message notifications as read on open.
+    conv_url = reverse('services:conversation_detail', args=[conversation.pk])
+    conversation.messages.filter(is_read=False).exclude(sender=request.user).update(is_read=True)
+    Notification.objects.filter(
+        recipient=request.user,
+        category=Notification.Category.MESSAGE,
+        link=conv_url,
+        is_read=False,
+    ).update(is_read=True)
+
+    messages_qs = list(
+        conversation.messages.select_related('sender', 'sender__profile')
+    )
+    other = conversation.other_participant(request.user)
+    other_name, other_initials, other_photo = _avatar_info_for(other)
+    other_worker_profile = getattr(other, 'worker_profile', None) if other.id == conversation.worker_id else None
+
+    context = {
+        'conversation': conversation,
+        'chat_messages': messages_qs,
+        'last_message_id': messages_qs[-1].pk if messages_qs else 0,
+        'form': form,
+        'other_name': other_name,
+        'other_initials': other_initials,
+        'other_photo': other_photo,
+        'other_role': 'Worker' if other.id == conversation.worker_id else 'Customer',
+        'other_worker_profile': other_worker_profile,
+        'max_message_length': Message.MAX_LENGTH,
+    }
+    return render(request, 'services/conversation_detail.html', context)
+
+
+def conversation_poll(request, pk):
+    """Lightweight JSON polling endpoint returning messages after `?after=<id>`."""
+    conversation = get_object_or_404(Conversation, pk=pk)
+    denied = _check_conversation_participant(request, conversation)
+    if denied is not None:
+        if not request.user.is_authenticated:
+            return JsonResponse({'ok': False, 'error': 'Authentication required.'}, status=401)
+        return JsonResponse({'ok': False, 'error': 'Forbidden.'}, status=403)
+
+    raw_after = request.GET.get('after', '0').strip()
+    after_id = int(raw_after) if raw_after.isdigit() else 0
+
+    new_msgs = list(
+        conversation.messages.filter(pk__gt=after_id)
+        .select_related('sender', 'sender__profile')
+        .order_by('created_at', 'id')
+    )
+    incoming_ids = [m.pk for m in new_msgs if m.sender_id != request.user.id and not m.is_read]
+    if incoming_ids:
+        Message.objects.filter(pk__in=incoming_ids).update(is_read=True)
+        conv_url = reverse('services:conversation_detail', args=[conversation.pk])
+        Notification.objects.filter(
+            recipient=request.user,
+            category=Notification.Category.MESSAGE,
+            link=conv_url,
+            is_read=False,
+        ).update(is_read=True)
+
+    return JsonResponse({
+        'ok': True,
+        'messages': [_serialize_message(m, request.user.id) for m in new_msgs],
+    })

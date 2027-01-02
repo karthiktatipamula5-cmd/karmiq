@@ -49,6 +49,7 @@ class Notification(models.Model):
         PROJECT = 'project', 'Project'
         PHOTO = 'photo', 'Progress Photos'
         REVIEW = 'review', 'Review'
+        MESSAGE = 'message', 'Message'
         GENERAL = 'general', 'General'
 
     recipient = models.ForeignKey(
@@ -83,6 +84,7 @@ class Notification(models.Model):
             self.Category.PROJECT: 'bi-kanban',
             self.Category.PHOTO: 'bi-camera',
             self.Category.REVIEW: 'bi-star-fill',
+            self.Category.MESSAGE: 'bi-chat-dots',
             self.Category.GENERAL: 'bi-bell',
         }
         return icons.get(self.category, 'bi-bell')
@@ -95,6 +97,7 @@ class Notification(models.Model):
             self.Category.PROJECT: 'accent-cyan',
             self.Category.PHOTO: 'accent-teal',
             self.Category.REVIEW: 'accent-amber',
+            self.Category.MESSAGE: 'accent-blue',
             self.Category.GENERAL: 'accent-slate',
         }
         return accents.get(self.category, 'accent-slate')

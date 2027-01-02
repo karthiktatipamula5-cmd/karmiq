@@ -2263,3 +2263,256 @@ class VoiceAssistantTests(TestCase):
             content_type='application/json',
         )
         self.assertEqual(bad_type.status_code, 400)
+
+
+class MessagingTests(TestCase):
+    def setUp(self):
+        from .models import Project, Quotation
+
+        self.future_date = timezone.localdate() + timedelta(days=5)
+        self.customer = self._create_account(
+            'Priya Nair',
+            'priya.msg@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.other_customer = self._create_account(
+            'Arjun Menon',
+            'arjun.msg@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker = self._create_account(
+            'Aarav Sharma',
+            'aarav.msg@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+        )
+        self.other_worker = self._create_account(
+            'Vikram Rao',
+            'vikram.msg@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PLUMBER,
+        )
+        self.service_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Living Room Fan Installation',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Install two ceiling fans and regulator switches.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Flat 401, Sunrise Apartments',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.WORKER_SELECTED,
+            selected_worker=self.worker.worker_profile,
+        )
+        self.quotation = Quotation.objects.create(
+            service_request=self.service_request,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            estimated_total_price='1800.00',
+            expected_completion_days=1,
+            proposal='Clean fan installation with safety testing.',
+            status=Quotation.Status.ACCEPTED,
+        )
+        self.project = Project.objects.create(
+            customer=self.customer,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            service_request=self.service_request,
+            accepted_quotation=self.quotation,
+            title='Living Room Fan Installation',
+            status=Project.Status.IN_PROGRESS,
+            progress_percentage=30,
+            expected_completion_date=self.future_date,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession=''):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeMsgPass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(user=user, profession=profession)
+        return user
+
+    def test_full_customer_worker_chat_notifications_and_deduplication(self):
+        from accounts.models import Notification
+        from .models import Conversation, Message
+
+        self.client.force_login(self.customer)
+
+        # Start from service request
+        start_req = self.client.post(
+            reverse('services:conversation_start'),
+            {'request_id': str(self.service_request.pk), 'worker_id': str(self.worker.pk)},
+        )
+        conv = Conversation.objects.get()
+        self.assertRedirects(start_req, reverse('services:conversation_detail', args=[conv.pk]))
+
+        # Starting again from linked project reuses the SAME conversation (no duplicate!)
+        start_proj = self.client.post(
+            reverse('services:conversation_start'),
+            {'project_id': str(self.project.pk)},
+        )
+        self.assertRedirects(start_proj, reverse('services:conversation_detail', args=[conv.pk]))
+        self.assertEqual(Conversation.objects.count(), 1)
+        conv.refresh_from_db()
+        self.assertEqual(conv.project_id, self.project.pk)
+
+        # Customer sends a message
+        send_res = self.client.post(
+            reverse('services:conversation_detail', args=[conv.pk]),
+            {'body': 'Hello Aarav, can you come tomorrow at 10 AM?'},
+        )
+        self.assertRedirects(send_res, reverse('services:conversation_detail', args=[conv.pk]))
+        self.assertEqual(Message.objects.count(), 1)
+
+        # Worker has 1 unread message notification linked to this conversation
+        notif = Notification.objects.get(recipient=self.worker, category=Notification.Category.MESSAGE)
+        self.assertFalse(notif.is_read)
+        self.assertEqual(notif.link, reverse('services:conversation_detail', args=[conv.pk]))
+
+        # Worker inbox displays unread badge & preview
+        self.client.force_login(self.worker)
+        inbox = self.client.get(reverse('services:inbox'))
+        self.assertEqual(inbox.status_code, 200)
+        self.assertContains(inbox, 'Priya Nair')
+        self.assertContains(inbox, '1 new')
+        self.assertEqual(inbox.context['unread_messages_count'], 1)
+
+        # Worker opens conversation -> marks message & notification read
+        chat = self.client.get(reverse('services:conversation_detail', args=[conv.pk]))
+        self.assertContains(chat, 'can you come tomorrow at 10 AM?')
+        notif.refresh_from_db()
+        self.assertTrue(notif.is_read)
+        self.assertEqual(conv.unread_count_for(self.worker), 0)
+
+        # Worker replies via JSON AJAX endpoint
+        reply_res = self.client.post(
+            reverse('services:conversation_detail', args=[conv.pk]),
+            {'body': 'Yes, 10 AM works great for me!'},
+            HTTP_ACCEPT='application/json',
+        )
+        self.assertEqual(reply_res.status_code, 201)
+        reply_data = reply_res.json()
+        self.assertTrue(reply_data['ok'])
+        self.assertTrue(reply_data['message']['is_mine'])
+
+        # Customer polls for messages after the first message ID and receives the reply
+        first_msg_id = Message.objects.order_by('id').first().pk
+        self.client.force_login(self.customer)
+        poll_res = self.client.get(
+            reverse('services:conversation_poll', args=[conv.pk]),
+            {'after': str(first_msg_id)},
+        )
+        self.assertEqual(poll_res.status_code, 200)
+        polled = poll_res.json()['messages']
+        self.assertEqual(len(polled), 1)
+        self.assertEqual(polled[0]['body'], 'Yes, 10 AM works great for me!')
+        self.assertFalse(polled[0]['is_mine'])
+        self.assertEqual(conv.unread_count_for(self.customer), 0)
+
+    def test_direct_profile_conversation_and_empty_state(self):
+        from .models import Conversation
+
+        # Empty state for unrelated customer
+        self.client.force_login(self.other_customer)
+        empty = self.client.get(reverse('services:inbox'))
+        self.assertContains(empty, 'No conversations yet')
+
+        # Direct message from worker profile creates 1 general conversation & deduplicates
+        self.client.post(
+            reverse('services:conversation_start'),
+            {'worker_profile_id': str(self.other_worker.worker_profile.pk)},
+        )
+        self.client.post(
+            reverse('services:conversation_start'),
+            {'worker_profile_id': str(self.other_worker.worker_profile.pk)},
+        )
+        self.assertEqual(
+            Conversation.objects.filter(
+                customer=self.other_customer,
+                worker=self.other_worker,
+                service_request__isnull=True,
+            ).count(),
+            1,
+        )
+
+    def test_validation_and_strict_access_control(self):
+        from .models import Conversation, Message
+
+        conv = Conversation.objects.create(
+            customer=self.customer,
+            worker=self.worker,
+            service_request=self.service_request,
+            project=self.project,
+        )
+
+        # Unauthenticated redirects to login on page & gets 401 on poll
+        self.assertEqual(self.client.get(reverse('services:inbox')).status_code, 302)
+        self.assertEqual(self.client.get(reverse('services:conversation_detail', args=[conv.pk])).status_code, 302)
+        self.assertEqual(self.client.get(reverse('services:conversation_poll', args=[conv.pk])).status_code, 401)
+
+        # Unrelated customer blocked (403)
+        self.client.force_login(self.other_customer)
+        self.assertEqual(self.client.get(reverse('services:conversation_detail', args=[conv.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse('services:conversation_poll', args=[conv.pk])).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse('services:conversation_detail', args=[conv.pk]), {'body': 'Snooping'}).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(reverse('services:conversation_start'), {'project_id': str(self.project.pk)}).status_code,
+            403,
+        )
+
+        # Unrelated worker blocked (403) and cannot direct-message another worker
+        self.client.force_login(self.other_worker)
+        self.assertEqual(self.client.get(reverse('services:conversation_detail', args=[conv.pk])).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                reverse('services:conversation_start'),
+                {'worker_profile_id': str(self.worker.worker_profile.pk)},
+            ).status_code,
+            403,
+        )
+
+        # Empty and overlong messages rejected server-side
+        self.client.force_login(self.customer)
+        empty_json = self.client.post(
+            reverse('services:conversation_detail', args=[conv.pk]),
+            {'body': '   '},
+            HTTP_ACCEPT='application/json',
+        )
+        self.assertEqual(empty_json.status_code, 400)
+        long_json = self.client.post(
+            reverse('services:conversation_detail', args=[conv.pk]),
+            {'body': 'x' * 2050},
+            HTTP_ACCEPT='application/json',
+        )
+        self.assertEqual(long_json.status_code, 400)
+        self.assertEqual(Message.objects.count(), 0)
+
+    def test_integration_buttons_rendered_on_pages(self):
+        # Customer sees Message Worker on worker profile, request detail, and project detail
+        self.client.force_login(self.customer)
+        prof_res = self.client.get(reverse('workers:profile_detail', args=[self.worker.worker_profile.pk]))
+        self.assertContains(prof_res, 'Message Worker')
+        req_res = self.client.get(reverse('services:request_detail', args=[self.service_request.pk]))
+        self.assertContains(req_res, 'Message Worker')
+        proj_res = self.client.get(reverse('services:project_detail', args=[self.project.pk]))
+        self.assertContains(proj_res, 'Message Worker')
+
+        # Worker sees Message Customer on request detail and project detail
+        self.client.force_login(self.worker)
+        w_req = self.client.get(reverse('services:request_detail', args=[self.service_request.pk]))
+        self.assertContains(w_req, 'Message Customer')
+        w_proj = self.client.get(reverse('services:project_detail', args=[self.project.pk]))
+        self.assertContains(w_proj, 'Message Customer')

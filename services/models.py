@@ -455,3 +455,98 @@ class Review(models.Model):
 
     def __str__(self):
         return f'{self.rating}/5 for {self.worker_profile.full_name} ({self.project.title})'
+
+
+class Conversation(models.Model):
+    """Private chat thread between one customer and one worker."""
+
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='customer_conversations',
+    )
+    worker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='worker_conversations',
+    )
+    service_request = models.ForeignKey(
+        ServiceRequest,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='conversations',
+    )
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='conversations',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at', '-id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['customer', 'worker', 'service_request'],
+                condition=Q(service_request__isnull=False),
+                name='unique_conv_per_customer_worker_request',
+            ),
+            models.UniqueConstraint(
+                fields=['customer', 'worker'],
+                condition=Q(service_request__isnull=True),
+                name='unique_general_conv_per_customer_worker',
+            ),
+        ]
+
+    def other_participant(self, user):
+        if user.id == self.customer_id:
+            return self.worker
+        return self.customer
+
+    def unread_count_for(self, user):
+        return self.messages.filter(is_read=False).exclude(sender=user).count()
+
+    @property
+    def last_message(self):
+        return self.messages.order_by('-created_at', '-id').first()
+
+    @property
+    def context_title(self):
+        if self.project_id:
+            return f'Project: {self.project.title}'
+        if self.service_request_id:
+            return f'Request: {self.service_request.title}'
+        return 'Direct Conversation'
+
+    def __str__(self):
+        return f'Conversation {self.customer} <-> {self.worker} ({self.context_title})'
+
+
+class Message(models.Model):
+    """Single text message inside a Conversation."""
+
+    MAX_LENGTH = 2000
+
+    conversation = models.ForeignKey(
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name='messages',
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='sent_messages',
+    )
+    body = models.TextField(max_length=MAX_LENGTH)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f'Msg #{self.pk} from {self.sender} in Conv #{self.conversation_id}'

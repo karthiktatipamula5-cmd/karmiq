@@ -57,4 +57,9 @@ urlpatterns = [
     path('materials/', views.material_estimator, name='material_estimator'),
     # Telugu & English Voice Assistant
     path('voice-assistant/interpret/', views.voice_interpret, name='voice_interpret'),
+    # Customer–Worker Messaging
+    path('messages/', views.messages_inbox, name='inbox'),
+    path('messages/start/', views.conversation_start, name='conversation_start'),
+    path('messages/<int:pk>/', views.conversation_detail, name='conversation_detail'),
+    path('messages/<int:pk>/poll/', views.conversation_poll, name='conversation_poll'),
 ]

@@ -10,6 +10,8 @@ from workers.models import WorkerProfile
 
 from .material_estimator import ESTIMATOR_CONFIG
 from .models import (
+    Conversation,
+    Message,
     Project,
     ProjectUpdate,
     ProjectUpdateImage,
@@ -829,3 +831,30 @@ class PlumbingEstimatorForm(forms.Form):
         ):
             raise ValidationError('Please enter at least one tap, bathroom, pipe length, or fitting.')
         return cleaned
+
+
+class MessageForm(forms.ModelForm):
+    """Server-validated text message form."""
+
+    class Meta:
+        model = Message
+        fields = ['body']
+        labels = {
+            'body': 'Message',
+        }
+        widgets = {
+            'body': forms.Textarea(attrs={
+                'class': 'form-control chat-input',
+                'rows': 2,
+                'maxlength': str(Message.MAX_LENGTH),
+                'placeholder': 'Type your message...',
+            }),
+        }
+
+    def clean_body(self):
+        body = (self.cleaned_data.get('body') or '').strip()
+        if not body:
+            raise ValidationError('Message cannot be empty.')
+        if len(body) > Message.MAX_LENGTH:
+            raise ValidationError(f'Message cannot exceed {Message.MAX_LENGTH} characters.')
+        return body

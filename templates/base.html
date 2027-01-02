@@ -76,6 +76,14 @@
                                 href="{% url 'services:project_list' %}"
                             >My Projects</a>
                         </li>
+                        <li class="nav-item">
+                            <a
+                                class="nav-link {% if request.resolver_match.url_name == 'inbox' or request.resolver_match.url_name == 'conversation_detail' %}active{% endif %}"
+                                href="{% url 'services:inbox' %}"
+                            >
+                                Messages{% if unread_messages_count %} <span class="badge rounded-pill bg-primary">{{ unread_messages_count }}</span>{% endif %}
+                            </a>
+                        </li>
                         {% elif user.profile.is_worker %}
                         <li class="nav-item">
                             <a
@@ -94,6 +102,14 @@
                                 class="nav-link {% if request.resolver_match.url_name == 'project_list' or request.resolver_match.url_name == 'project_detail' or request.resolver_match.url_name == 'project_add_update' %}active{% endif %}"
                                 href="{% url 'services:project_list' %}"
                             >My Projects</a>
+                        </li>
+                        <li class="nav-item">
+                            <a
+                                class="nav-link {% if request.resolver_match.url_name == 'inbox' or request.resolver_match.url_name == 'conversation_detail' %}active{% endif %}"
+                                href="{% url 'services:inbox' %}"
+                            >
+                                Messages{% if unread_messages_count %} <span class="badge rounded-pill bg-primary">{{ unread_messages_count }}</span>{% endif %}
+                            </a>
                         </li>
                         {% endif %}
                     {% endif %}

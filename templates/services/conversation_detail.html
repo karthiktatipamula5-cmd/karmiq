@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+
+{% block title %}Chat with {{ other_name }} — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-9">
+                <!-- Back link -->
+                <div class="mb-3">
+                    <a href="{% url 'services:inbox' %}" class="text-decoration-none small fw-semibold">
+                        <i class="bi bi-arrow-left me-1"></i>All Conversations
+                    </a>
+                </div>
+
+                <!-- Chat Shell -->
+                <div
+                    class="chat-shell"
+                    id="chatShell"
+                    data-poll-url="{% url 'services:conversation_poll' conversation.pk %}"
+                    data-last-id="{{ last_message_id }}"
+                >
+                    <!-- Header -->
+                    <div class="chat-header d-flex flex-wrap align-items-center justify-content-between gap-3">
+                        <div class="d-flex align-items-center gap-3 min-w-0">
+                            {% if other_photo %}
+                                <img src="{{ other_photo }}" alt="{{ other_name }}" class="profile-avatar-sm flex-shrink-0">
+                            {% else %}
+                                <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">
+                                    {{ other_initials }}
+                                </div>
+                            {% endif %}
+                            <div class="min-w-0">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <h1 class="chat-title mb-0">{{ other_name }}</h1>
+                                    <span class="info-chip info-chip-xs">{{ other_role }}</span>
+                                </div>
+                                <div class="small text-muted text-truncate">
+                                    {{ conversation.context_title }}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                            {% if conversation.project %}
+                                <a href="{% url 'services:project_detail' conversation.project.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                    <i class="bi bi-kanban me-1"></i>View Project
+                                </a>
+                            {% elif conversation.service_request %}
+                                <a href="{% url 'services:request_detail' conversation.service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                    <i class="bi bi-clipboard-check me-1"></i>View Request
+                                </a>
+                            {% endif %}
+                            {% if other_worker_profile %}
+                                <a href="{% url 'workers:profile_detail' other_worker_profile.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                    Profile
+                                </a>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- Message List -->
+                    <div class="chat-messages" id="chatMessages" aria-live="polite">
+                        {% if chat_messages %}
+                            {% for msg in chat_messages %}
+                            <div class="chat-bubble-row {% if msg.sender_id == request.user.id %}is-mine{% else %}is-theirs{% endif %}" data-msg-id="{{ msg.pk }}">
+                                <div class="chat-bubble">
+                                    <div class="chat-bubble-body">{{ msg.body|linebreaksbr }}</div>
+                                    <div class="chat-bubble-meta">{{ msg.created_at|date:"M d, g:i A" }}</div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="text-center text-muted small py-5" id="chatEmptyState">
+                                <i class="bi bi-chat-text fs-3 d-block mb-2 text-secondary"></i>
+                                Start the conversation with {{ other_name }} below.
+                            </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Composer -->
+                    <div class="chat-composer">
+                        <div id="chatErrorAlert" class="alert alert-danger karmiq-alert small py-2 px-3 mb-2" hidden></div>
+                        {% if form.body.errors %}
+                            <div class="alert alert-danger karmiq-alert small py-2 px-3 mb-2">
+                                {{ form.body.errors.0 }}
+                            </div>
+                        {% endif %}
+                        <form method="post" id="chatSendForm" class="d-flex flex-column flex-sm-row gap-2 align-items-sm-end" novalidate>
+                            {% csrf_token %}
+                            <div class="flex-grow-1">
+                                <label for="{{ form.body.id_for_label }}" class="visually-hidden">Type your message</label>
+                                {{ form.body }}
+                                <div class="small text-muted mt-1 d-flex justify-content-between">
+                                    <span>Enter sends a new line; click Send to submit.</span>
+                                    <span id="chatCharCount">0 / {{ max_message_length }}</span>
+                                </div>
+                            </div>
+                            <button type="submit" id="chatSendBtn" class="btn btn-primary btn-karmiq-primary flex-shrink-0 mb-sm-4">
+                                <i class="bi bi-send me-1"></i>Send
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const shell = document.getElementById('chatShell');
+    const messagesEl = document.getElementById('chatMessages');
+    const form = document.getElementById('chatSendForm');
+    const textarea = form ? form.querySelector('textarea') : null;
+    const sendBtn = document.getElementById('chatSendBtn');
+    const errorEl = document.getElementById('chatErrorAlert');
+    const charCountEl = document.getElementById('chatCharCount');
+    const emptyEl = document.getElementById('chatEmptyState');
+
+    if (!shell || !messagesEl || !form || !textarea) return;
+
+    const pollUrl = shell.dataset.pollUrl;
+    const maxLen = {{ max_message_length }};
+    let lastId = parseInt(shell.dataset.lastId || '0', 10) || 0;
+    const seenIds = new Set();
+    messagesEl.querySelectorAll('[data-msg-id]').forEach((el) => {
+        seenIds.add(parseInt(el.dataset.msgId, 10));
+    });
+
+    const scrollToBottom = () => {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    };
+    scrollToBottom();
+
+    const updateCharCount = () => {
+        if (charCountEl) {
+            charCountEl.textContent = `${textarea.value.length} / ${maxLen}`;
+        }
+    };
+    textarea.addEventListener('input', updateCharCount);
+    updateCharCount();
+
+    const showError = (msg) => {
+        if (!msg) {
+            errorEl.hidden = true;
+            errorEl.textContent = '';
+            return;
+        }
+        errorEl.textContent = msg;
+        errorEl.hidden = false;
+    };
+
+    const appendMessage = (msg) => {
+        if (!msg || seenIds.has(msg.id)) return;
+        seenIds.add(msg.id);
+        if (msg.id > lastId) lastId = msg.id;
+        if (emptyEl) emptyEl.remove();
+
+        const row = document.createElement('div');
+        row.className = `chat-bubble-row ${msg.is_mine ? 'is-mine' : 'is-theirs'}`;
+        row.dataset.msgId = String(msg.id);
+
+        const bubble = document.createElement('div');
+        bubble.className = 'chat-bubble';
+
+        const body = document.createElement('div');
+        body.className = 'chat-bubble-body';
+        // Render safely with textContent + line breaks (zero XSS)
+        const lines = String(msg.body || '').split('\n');
+        lines.forEach((line, idx) => {
+            if (idx > 0) body.appendChild(document.createElement('br'));
+            body.appendChild(document.createTextNode(line));
+        });
+
+        const meta = document.createElement('div');
+        meta.className = 'chat-bubble-meta';
+        meta.textContent = msg.timestamp || '';
+
+        bubble.appendChild(body);
+        bubble.appendChild(meta);
+        row.appendChild(bubble);
+        messagesEl.appendChild(row);
+        scrollToBottom();
+    };
+
+    const getCsrfToken = () => {
+        const el = form.querySelector('input[name="csrfmiddlewaretoken"]');
+        return el ? el.value : '';
+    };
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = textarea.value.trim();
+        if (!text) {
+            showError('Message cannot be empty.');
+            textarea.focus();
+            return;
+        }
+        showError('');
+        sendBtn.disabled = true;
+
+        try {
+            const formData = new FormData(form);
+            const res = await fetch(window.location.href, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRFToken': getCsrfToken(),
+                },
+                body: formData,
+            });
+            const data = await res.json();
+            if (data.ok && data.message) {
+                appendMessage(data.message);
+                textarea.value = '';
+                updateCharCount();
+                textarea.focus();
+            } else {
+                showError(data.error || 'Could not send message.');
+            }
+        } catch (_) {
+            showError('Network error while sending message. Please try again.');
+        } finally {
+            sendBtn.disabled = false;
+        }
+    });
+
+    // Gentle polling every 5 seconds for incoming messages (stops when tab hidden).
+    let polling = false;
+    const poll = async () => {
+        if (polling || document.hidden) return;
+        polling = true;
+        try {
+            const res = await fetch(`${pollUrl}?after=${lastId}`, {
+                headers: { 'Accept': 'application/json' },
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.ok && Array.isArray(data.messages)) {
+                data.messages.forEach(appendMessage);
+            }
+        } catch (_) {
+            // Silent retry on next tick.
+        } finally {
+            polling = false;
+        }
+    };
+    setInterval(poll, 5000);
+});
+</script>
+{% endblock %}
