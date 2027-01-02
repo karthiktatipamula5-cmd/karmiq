@@ -233,7 +233,21 @@ class AuthenticationAndRoleTests(TestCase):
             self.assertEqual(response.status_code, 403)
 
 
+import shutil
+import tempfile
+
+from django.test import Client, TestCase, override_settings
+
+NOTIF_TEMP_MEDIA_ROOT = tempfile.mkdtemp(prefix='karmiq_notif_media_')
+
+
+@override_settings(MEDIA_ROOT=NOTIF_TEMP_MEDIA_ROOT)
 class NotificationSystemTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(NOTIF_TEMP_MEDIA_ROOT, ignore_errors=True)
+
     def setUp(self):
         from datetime import timedelta
         from django.utils import timezone
