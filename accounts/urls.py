@@ -8,6 +8,9 @@ app_name = 'accounts'
 
 urlpatterns = [
     path('register/', views.register_page, name='register'),
+    path('verify-email/pending/', views.verification_pending, name='verification_pending'),
+    path('verify-email/resend/', views.resend_verification, name='resend_verification'),
+    path('verify-email/<str:token>/', views.verify_email, name='verify_email'),
     path('login/', views.login_page, name='login'),
     path('logout/', views.logout_view, name='logout'),
     # Forgot Password / Password Reset (Django built-in views)

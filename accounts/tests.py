@@ -63,7 +63,7 @@ class AuthenticationAndRoleTests(TestCase):
     def test_worker_registration_creates_hashed_user_and_profile(self):
         payload = {**self.worker_data, 'email': 'Aarav@Example.COM'}
         response = self.client.post(reverse('accounts:register'), payload)
-        self.assertRedirects(response, reverse('accounts:login'))
+        self.assertRedirects(response, reverse('accounts:verification_pending'))
 
         user = User.objects.get(email='aarav@example.com')
         self.assertEqual(user.username, 'aarav@example.com')
@@ -72,14 +72,16 @@ class AuthenticationAndRoleTests(TestCase):
         self.assertEqual(user.profile.full_name, 'Aarav Sharma')
         self.assertEqual(user.profile.phone_number, '+91 98765 43210')
         self.assertEqual(user.profile.account_type, UserProfile.AccountType.WORKER)
+        self.assertFalse(user.profile.email_verified)
 
     def test_customer_registration_creates_profile(self):
         response = self.client.post(reverse('accounts:register'), self.customer_data)
-        self.assertRedirects(response, reverse('accounts:login'))
+        self.assertRedirects(response, reverse('accounts:verification_pending'))
 
         user = User.objects.get(email='priya@example.com')
         self.assertTrue(user.check_password(self.customer_data['password']))
         self.assertEqual(user.profile.account_type, UserProfile.AccountType.CUSTOMER)
+        self.assertFalse(user.profile.email_verified)
 
     def test_duplicate_email_registration_is_blocked_case_insensitively(self):
         self._create_user_with_profile(self.worker_data)
@@ -854,7 +856,11 @@ class CustomerProfileTests(TestCase):
         self.assertEqual(edit_get.context['form'].initial['full_name'], 'Priya Nair')
         self.assertEqual(edit_get.context['form'].initial['phone_number'], '9876543210')
 
-        # Save valid updates (including city, locality, address, and email)
+        # Save valid updates (including changing email -> requires re-verification first)
+        import re
+        from django.core import mail
+        mail.outbox.clear()
+
         edit_post = self.client.post(
             reverse('accounts:customer_profile_edit'),
             {
@@ -867,11 +873,17 @@ class CustomerProfileTests(TestCase):
             },
             follow=True,
         )
-        self.assertRedirects(edit_post, reverse('accounts:customer_profile'))
-        self.assertContains(edit_post, 'Your profile has been updated successfully.')
-        self.assertContains(edit_post, 'Priya K. Nair')
-        self.assertContains(edit_post, 'Hyderabad')
-        self.assertContains(edit_post, 'Flat 302, Green Residency')
+        self.assertRedirects(edit_post, reverse('accounts:verification_pending'))
+        self.assertEqual(len(mail.outbox), 1)
+        match = re.search(r'https?://[^/\s]+(/accounts/verify-email/[^\s]+)', mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        verified_page = self.client.get(match.group(1), follow=True)
+        self.assertContains(verified_page, 'verified')
+
+        prof_after = self.client.get(reverse('accounts:customer_profile'))
+        self.assertContains(prof_after, 'Priya K. Nair')
+        self.assertContains(prof_after, 'Hyderabad')
+        self.assertContains(prof_after, 'Flat 302, Green Residency')
 
         self.customer.refresh_from_db()
         self.customer_profile.refresh_from_db()
@@ -1047,3 +1059,166 @@ class PasswordResetTests(TestCase):
         res = self.client.get(bad_url)
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, 'Invalid or expired link')
+
+
+class EmailVerificationTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def tearDown(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def _extract_verify_path(self, email_body):
+        import re
+        match = re.search(r'https?://[^/\s]+(/accounts/verify-email/[^\s]+)', email_body)
+        self.assertIsNotNone(match, msg=f'Verify URL not found in email:\n{email_body}')
+        return match.group(1)
+
+    def test_customer_registration_sends_email_blocks_until_verified(self):
+        from django.core import mail
+        mail.outbox.clear()
+
+        reg_res = self.client.post(reverse('accounts:register'), {
+            'full_name': 'Priya Verify',
+            'email': 'priya.ver@example.com',
+            'phone_number': '9876543210',
+            'account_type': UserProfile.AccountType.CUSTOMER,
+            'password': 'StrongVerifyPass!9',
+            'confirm_password': 'StrongVerifyPass!9',
+        }, follow=True)
+        self.assertRedirects(reg_res, reverse('accounts:verification_pending'))
+        self.assertContains(reg_res, 'Verify your email')
+        self.assertEqual(len(mail.outbox), 1)
+        verify_path = self._extract_verify_path(mail.outbox[0].body)
+
+        user = User.objects.get(email='priya.ver@example.com')
+        self.assertFalse(user.profile.email_verified)
+
+        # Unverified customer logging in is sent to verification_pending and blocked from protected pages
+        login_res = self.client.post(reverse('accounts:login'), {
+            'email': 'priya.ver@example.com',
+            'password': 'StrongVerifyPass!9',
+        })
+        self.assertRedirects(login_res, reverse('accounts:verification_pending'))
+        self.assertRedirects(
+            self.client.get(reverse('accounts:customer_dashboard')),
+            reverse('accounts:verification_pending'),
+        )
+        self.assertRedirects(
+            self.client.get(reverse('services:request_create')),
+            reverse('accounts:verification_pending'),
+        )
+
+        # Click verification link -> marks verified & unlocks dashboard
+        verify_res = self.client.get(verify_path, follow=True)
+        user.profile.refresh_from_db()
+        self.assertTrue(user.profile.email_verified)
+        self.assertIsNotNone(user.profile.email_verified_at)
+        self.assertContains(verify_res, 'verified')
+        self.assertEqual(self.client.get(reverse('accounts:customer_dashboard')).status_code, 200)
+
+    def test_worker_registration_and_verification_flow(self):
+        from django.core import mail
+        mail.outbox.clear()
+
+        self.client.post(reverse('accounts:register'), {
+            'full_name': 'Aarav Verify',
+            'email': 'aarav.ver@example.com',
+            'phone_number': '9123456789',
+            'account_type': UserProfile.AccountType.WORKER,
+            'password': 'StrongVerifyPass!9',
+            'confirm_password': 'StrongVerifyPass!9',
+        })
+        self.assertEqual(len(mail.outbox), 1)
+        verify_path = self._extract_verify_path(mail.outbox[0].body)
+
+        user = User.objects.get(email='aarav.ver@example.com')
+        self.client.force_login(user)
+        # Blocked from worker dashboard & available jobs while unverified
+        self.assertRedirects(
+            self.client.get(reverse('accounts:worker_dashboard')),
+            reverse('accounts:verification_pending'),
+        )
+        self.assertRedirects(
+            self.client.get(reverse('services:available_jobs')),
+            reverse('accounts:verification_pending'),
+        )
+
+        # Verify -> unlocked
+        self.client.get(verify_path)
+        user.profile.refresh_from_db()
+        self.assertTrue(user.profile.email_verified)
+        self.assertEqual(self.client.get(reverse('accounts:worker_dashboard')).status_code, 200)
+
+    def test_invalid_token_and_resend_rate_limiting_and_non_enumeration(self):
+        from django.core import mail
+        mail.outbox.clear()
+
+        # Invalid/tampered token fails gracefully
+        bad_res = self.client.get(
+            reverse('accounts:verify_email', args=['invalid-token-xyz']),
+            follow=True,
+        )
+        self.assertContains(bad_res, 'invalid or has expired')
+
+        # Register user (1 email sent, starts 60s cooldown)
+        self.client.post(reverse('accounts:register'), {
+            'full_name': 'Cooldown User',
+            'email': 'cool.ver@example.com',
+            'phone_number': '9876543210',
+            'account_type': UserProfile.AccountType.CUSTOMER,
+            'password': 'StrongVerifyPass!9',
+            'confirm_password': 'StrongVerifyPass!9',
+        })
+        self.assertEqual(len(mail.outbox), 1)
+
+        # Immediate resend is rate-limited (HTTP 429)
+        limited = self.client.post(
+            reverse('accounts:resend_verification'),
+            {'email': 'cool.ver@example.com'},
+        )
+        self.assertEqual(limited.status_code, 429)
+        self.assertContains(limited, 'Please wait 60 seconds', status_code=429)
+        self.assertEqual(len(mail.outbox), 1)
+
+        # Unknown email resend sends 0 emails & shows generic confirmation
+        unknown = self.client.post(
+            reverse('accounts:resend_verification'),
+            {'email': 'unknown@example.com'},
+            follow=True,
+        )
+        self.assertContains(unknown, 'If an unverified account exists')
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_changing_email_in_customer_profile_requires_reverification(self):
+        from django.core import mail
+        mail.outbox.clear()
+
+        user = User.objects.create_user(
+            username='existing.ver@example.com',
+            email='existing.ver@example.com',
+            password='StrongVerifyPass!9',
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name='Existing Customer',
+            phone_number='9876543210',
+            account_type=UserProfile.AccountType.CUSTOMER,
+        )
+        self.assertTrue(user.profile.email_verified)
+        self.client.force_login(user)
+
+        res = self.client.post(reverse('accounts:customer_profile_edit'), {
+            'full_name': 'Existing Customer',
+            'email': 'newemail.ver@example.com',
+            'phone_number': '9876543210',
+            'city': 'Hyderabad',
+            'area_locality': '',
+            'address': '',
+        })
+        self.assertRedirects(res, reverse('accounts:verification_pending'))
+        user.profile.refresh_from_db()
+        self.assertFalse(user.profile.email_verified)
+        self.assertEqual(len(mail.outbox), 1)

@@ -1,7 +1,8 @@
 from functools import wraps
 
+from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import reverse
 
 from .models import UserProfile
@@ -13,6 +14,8 @@ def get_dashboard_url_for_user(user):
         return reverse('accounts:admin_dashboard')
     profile = getattr(user, 'profile', None)
     if profile is not None:
+        if not profile.email_verified:
+            return reverse('accounts:verification_pending')
         if profile.account_type == UserProfile.AccountType.WORKER:
             return reverse('accounts:worker_dashboard')
         if profile.account_type == UserProfile.AccountType.CUSTOMER:
@@ -21,7 +24,7 @@ def get_dashboard_url_for_user(user):
 
 
 def role_required(required_role):
-    """Allow access only to authenticated users with the matching account type."""
+    """Allow access only to authenticated, email-verified users with the matching role."""
 
     def decorator(view_func):
         @wraps(view_func)
@@ -40,6 +43,13 @@ def role_required(required_role):
                     'user_role_label': profile.get_account_type_display() if profile else None,
                 }
                 return render(request, 'accounts/access_denied.html', context, status=403)
+
+            if not profile.email_verified:
+                messages.warning(
+                    request,
+                    'Please verify your email address before accessing this feature.',
+                )
+                return redirect('accounts:verification_pending')
 
             return view_func(request, *args, **kwargs)
 

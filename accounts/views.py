@@ -1,12 +1,17 @@
 import hashlib
 
 from django.contrib import messages
-from django.contrib.auth import login, logout
+from django.contrib.auth import get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
+
+from .email_verification import send_verification_email, verify_token
+
+User = get_user_model()
 
 LOGIN_MAX_ATTEMPTS = 5
 LOGIN_IP_MAX_ATTEMPTS = 15
@@ -33,12 +38,14 @@ def register_page(request):
     if request.method == 'POST':
         form = RegistrationForm(request.POST)
         if form.is_valid():
-            form.save()
+            user = form.save()
+            send_verification_email(request, user, enforce_limit=False)
+            request.session['pending_verification_email'] = user.email
             messages.success(
                 request,
-                'Your KARMIQ account has been created. Please log in with your email and password.',
+                'Account created! Please check your email and click the verification link to activate your account.',
             )
-            return redirect('accounts:login')
+            return redirect('accounts:verification_pending')
     else:
         initial = {}
         requested_role = request.GET.get('role', '').strip().lower()
@@ -89,6 +96,13 @@ def login_page(request):
                 return redirect(get_dashboard_url_for_user(user))
             profile = getattr(user, 'profile', None)
             if profile is not None:
+                if not profile.email_verified:
+                    request.session['pending_verification_email'] = user.email
+                    messages.warning(
+                        request,
+                        'Please verify your email address before accessing your dashboard.',
+                    )
+                    return redirect('accounts:verification_pending')
                 messages.success(request, f'Welcome back, {profile.full_name}!')
                 return redirect(get_dashboard_url_for_user(user))
             messages.info(
@@ -250,7 +264,15 @@ def customer_profile_edit(request):
     if request.method == 'POST':
         form = CustomerProfileForm(request.POST, user=request.user, profile=profile)
         if form.is_valid():
-            form.save()
+            _, email_changed = form.save()
+            if email_changed:
+                send_verification_email(request, request.user, enforce_limit=False)
+                request.session['pending_verification_email'] = request.user.email
+                messages.warning(
+                    request,
+                    'Profile saved. Because you changed your email address, please verify your new email to continue.',
+                )
+                return redirect('accounts:verification_pending')
             messages.success(request, 'Your profile has been updated successfully.')
             return redirect('accounts:customer_profile')
         messages.error(request, 'Please correct the errors below and try again.')
@@ -262,6 +284,109 @@ def customer_profile_edit(request):
         'profile': profile,
     }
     return render(request, 'accounts/customer_profile_edit.html', context)
+
+
+def verification_pending(request):
+    """Inform newly registered or unverified users to verify their email address."""
+    pending_email = ''
+    if request.user.is_authenticated:
+        profile = getattr(request.user, 'profile', None)
+        if profile is not None and profile.email_verified:
+            return redirect(get_dashboard_url_for_user(request.user))
+        pending_email = request.user.email
+    else:
+        pending_email = request.session.get('pending_verification_email', '')
+
+    return render(request, 'accounts/verification_pending.html', {
+        'pending_email': pending_email,
+    })
+
+
+def verify_email(request, token):
+    """Verify a user's email address from a signed, time-limited link."""
+    parsed = verify_token(token)
+    if parsed is None:
+        messages.error(
+            request,
+            'This verification link is invalid or has expired. Please request a new one.',
+        )
+        return redirect('accounts:resend_verification')
+
+    uid, token_email = parsed
+    user = User.objects.select_related('profile').filter(pk=uid).first()
+    if user is None or (user.email or '').strip().lower() != token_email:
+        messages.error(
+            request,
+            'This verification link is no longer valid for this account. Please request a new one.',
+        )
+        return redirect('accounts:resend_verification')
+
+    profile = getattr(user, 'profile', None)
+    if profile is None:
+        messages.error(request, 'No KARMIQ profile found for this account.')
+        return redirect('accounts:login')
+
+    if profile.email_verified:
+        messages.info(request, 'Your email address is already verified. You can use KARMIQ normally.')
+    else:
+        profile.email_verified = True
+        profile.email_verified_at = timezone.now()
+        profile.save(update_fields=['email_verified', 'email_verified_at', 'updated_at'])
+        request.session.pop('pending_verification_email', None)
+        messages.success(request, 'Your email address has been verified! Welcome to KARMIQ.')
+
+    if request.user.is_authenticated and request.user.pk == user.pk:
+        return redirect(get_dashboard_url_for_user(request.user))
+    return redirect('accounts:login')
+
+
+def resend_verification(request):
+    """Rate-limited resend endpoint for verification emails (no account enumeration)."""
+    if request.method == 'POST':
+        if request.user.is_authenticated:
+            profile = getattr(request.user, 'profile', None)
+            if profile is not None and profile.email_verified:
+                messages.info(request, 'Your email address is already verified.')
+                return redirect(get_dashboard_url_for_user(request.user))
+            sent, err = send_verification_email(request, request.user, enforce_limit=True)
+            if sent:
+                messages.success(request, 'A new verification email has been sent. Please check your inbox.')
+            else:
+                messages.warning(request, err)
+            return redirect('accounts:verification_pending')
+
+        raw_email = (request.POST.get('email') or '').strip().lower()
+        if not raw_email or '@' not in raw_email:
+            messages.error(request, 'Please enter a valid email address.')
+            return render(request, 'accounts/resend_verification.html', {'email_value': raw_email})
+
+        candidate = User.objects.select_related('profile').filter(email__iexact=raw_email).first()
+        if candidate is not None:
+            profile = getattr(candidate, 'profile', None)
+            if profile is not None and not profile.email_verified:
+                sent, err = send_verification_email(request, candidate, enforce_limit=True)
+                if not sent:
+                    messages.warning(request, err)
+                    return render(
+                        request,
+                        'accounts/resend_verification.html',
+                        {'email_value': raw_email},
+                        status=429,
+                    )
+
+        request.session['pending_verification_email'] = raw_email
+        messages.success(
+            request,
+            'If an unverified account exists for that email, a new verification link has been sent.',
+        )
+        return redirect('accounts:verification_pending')
+
+    initial_email = (
+        request.user.email
+        if request.user.is_authenticated
+        else request.session.get('pending_verification_email', '')
+    )
+    return render(request, 'accounts/resend_verification.html', {'email_value': initial_email})
 
 
 def _is_safe_internal_url(url, request=None):

@@ -2547,6 +2547,19 @@ class EndToEndMarketplaceWorkflowTests(TestCase):
         })
         customer = User.objects.get(email='e2e.customer@example.com')
         worker = User.objects.get(email='e2e.painter@example.com')
+
+        # Verify both newly registered email addresses via the generated tokens
+        import re
+        from django.core import mail
+        self.assertEqual(len(mail.outbox), 2)
+        for email_msg in mail.outbox:
+            match = re.search(r'https?://[^/\s]+(/accounts/verify-email/[^\s]+)', email_msg.body)
+            self.assertIsNotNone(match)
+            self.client.get(match.group(1))
+        customer.profile.refresh_from_db()
+        worker.profile.refresh_from_db()
+        self.assertTrue(customer.profile.email_verified)
+        self.assertTrue(worker.profile.email_verified)
         admin_user = User.objects.create_user(
             username='e2e.admin@example.com',
             email='e2e.admin@example.com',

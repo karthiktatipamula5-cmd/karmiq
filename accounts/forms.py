@@ -143,6 +143,8 @@ class RegistrationForm(forms.Form):
                 full_name=full_name,
                 phone_number=phone_number,
                 account_type=account_type,
+                email_verified=False,
+                email_verified_at=None,
             )
             if account_type == UserProfile.AccountType.WORKER:
                 WorkerProfile.objects.create(user=user)
@@ -330,6 +332,7 @@ class CustomerProfileForm(forms.Form):
         last_name = name_parts[1][:150] if len(name_parts) > 1 else ''
 
         with transaction.atomic():
+            email_changed = (self.user.email or '').strip().lower() != email
             self.user.username = email
             self.user.email = email
             self.user.first_name = first_name
@@ -341,15 +344,20 @@ class CustomerProfileForm(forms.Form):
             self.profile.city = cleaned['city']
             self.profile.area_locality = cleaned['area_locality']
             self.profile.address = cleaned['address']
-            self.profile.save(update_fields=[
+            update_fields = [
                 'full_name',
                 'phone_number',
                 'city',
                 'area_locality',
                 'address',
                 'updated_at',
-            ])
-        return self.profile
+            ]
+            if email_changed:
+                self.profile.email_verified = False
+                self.profile.email_verified_at = None
+                update_fields.extend(['email_verified', 'email_verified_at'])
+            self.profile.save(update_fields=update_fields)
+        return self.profile, email_changed
 
 
 class KarmiqPasswordResetForm(PasswordResetForm):

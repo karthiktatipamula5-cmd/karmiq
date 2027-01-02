@@ -23,6 +23,8 @@ class UserProfile(models.Model):
         max_length=20,
         choices=AccountType.choices,
     )
+    email_verified = models.BooleanField(default=True)
+    email_verified_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
