@@ -658,3 +658,138 @@ class AdminDashboardAndManagementTests(TestCase):
         logs_page = self.client.get(reverse('accounts:admin_activity_logs'))
         self.assertContains(logs_page, 'Contains inappropriate language')
         self.assertContains(logs_page, 'Duplicate request confirmed with customer')
+
+
+class SecurityHardeningTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+        from workers.models import WorkerProfile
+
+        self.customer = User.objects.create_user(
+            username='cust.sec@example.com',
+            email='cust.sec@example.com',
+            password='StrongPassword!9',
+        )
+        UserProfile.objects.create(
+            user=self.customer,
+            full_name='Priya Sec',
+            phone_number='9876543210',
+            account_type=UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker = User.objects.create_user(
+            username='work.sec@example.com',
+            email='work.sec@example.com',
+            password='StrongPassword!9',
+        )
+        UserProfile.objects.create(
+            user=self.worker,
+            full_name='Aarav Sec',
+            phone_number='9123456789',
+            account_type=UserProfile.AccountType.WORKER,
+        )
+        self.worker_profile = WorkerProfile.objects.create(
+            user=self.worker,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            availability_status=WorkerProfile.AvailabilityStatus.AVAILABLE,
+        )
+
+    def tearDown(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_brute_force_login_rate_limiting(self):
+        login_url = reverse('accounts:login')
+        for _ in range(5):
+            res = self.client.post(
+                login_url,
+                {'email': 'cust.sec@example.com', 'password': 'WrongPassword!1'},
+            )
+            self.assertEqual(res.status_code, 200)
+
+        # 6th attempt is rate-limited (HTTP 429) even with the correct password
+        blocked = self.client.post(
+            login_url,
+            {'email': 'cust.sec@example.com', 'password': 'StrongPassword!9'},
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, 'Too many failed login attempts', status_code=429)
+
+    def test_upload_validation_and_safe_uuid_filename(self):
+        from io import BytesIO
+        from django.core.exceptions import ValidationError
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from workers.forms import MAX_IMAGE_SIZE_BYTES, validate_image_file
+
+        # Rejects dangerous / unsupported extension
+        with self.assertRaises(ValidationError):
+            validate_image_file(SimpleUploadedFile('shell.php', b'<?php echo 1; ?>'))
+        with self.assertRaises(ValidationError):
+            validate_image_file(SimpleUploadedFile('vector.svg', b'<svg></svg>'))
+
+        # Rejects fake .png containing plain text
+        with self.assertRaises(ValidationError):
+            validate_image_file(SimpleUploadedFile('fake.png', b'not an image'))
+
+        # Rejects BMP bytes disguised as .jpg
+        bmp_buf = BytesIO()
+        Image.new('RGB', (20, 20), color=(0, 0, 255)).save(bmp_buf, format='BMP')
+        with self.assertRaises(ValidationError):
+            validate_image_file(SimpleUploadedFile('spoof.jpg', bmp_buf.getvalue()))
+
+        # Rejects empty and oversized files
+        with self.assertRaises(ValidationError):
+            validate_image_file(SimpleUploadedFile('empty.png', b''))
+        with self.assertRaises(ValidationError):
+            validate_image_file(SimpleUploadedFile('huge.png', b'x' * (MAX_IMAGE_SIZE_BYTES + 1)))
+
+        # Valid PNG is accepted and renamed to a safe random UUID filename
+        png_buf = BytesIO()
+        Image.new('RGB', (40, 40), color=(37, 99, 235)).save(png_buf, format='PNG')
+        valid = SimpleUploadedFile('../../my secret photo.png', png_buf.getvalue(), content_type='image/png')
+        cleaned = validate_image_file(valid)
+        self.assertTrue(cleaned.name.endswith('.png'))
+        self.assertNotIn('secret', cleaned.name)
+        self.assertNotIn('..', cleaned.name)
+        self.assertEqual(len(cleaned.name), 32 + len('.png'))
+
+    def test_open_redirect_protection(self):
+        from django.test import RequestFactory
+        from .views import _is_safe_internal_url
+
+        req = RequestFactory().get('/', HTTP_HOST='testserver')
+        self.assertTrue(_is_safe_internal_url('/requests/', req))
+        self.assertFalse(_is_safe_internal_url('https://evil.example.com', req))
+        self.assertFalse(_is_safe_internal_url('//evil.example.com', req))
+        self.assertFalse(_is_safe_internal_url('/\\evil.example.com', req))
+
+    def test_worker_contact_info_hidden_from_anonymous_visitors(self):
+        url = reverse('workers:profile_detail', args=[self.worker_profile.pk])
+
+        # Anonymous visitor cannot see phone/email or direct call/email buttons
+        anon = self.client.get(url)
+        self.assertEqual(anon.status_code, 200)
+        self.assertNotContains(anon, '9123456789')
+        self.assertNotContains(anon, 'work.sec@example.com')
+        self.assertNotContains(anon, 'Call Worker')
+        self.assertContains(anon, 'Log In to Contact Worker')
+
+        # Logged-in customer can view contact options normally
+        self.client.force_login(self.customer)
+        auth = self.client.get(url)
+        self.assertContains(auth, '9123456789')
+        self.assertContains(auth, 'work.sec@example.com')
+        self.assertContains(auth, 'Call Worker')
+
+    def test_security_headers_and_session_settings(self):
+        from django.conf import settings
+
+        res = self.client.get(reverse('services:home'))
+        self.assertEqual(res.headers.get('X-Content-Type-Options'), 'nosniff')
+        self.assertEqual(res.headers.get('X-Frame-Options'), 'DENY')
+        self.assertEqual(res.headers.get('Referrer-Policy'), 'same-origin')
+        self.assertTrue(settings.SESSION_COOKIE_HTTPONLY)
+        self.assertEqual(settings.SESSION_COOKIE_SAMESITE, 'Lax')
+        self.assertEqual(settings.CSRF_COOKIE_SAMESITE, 'Lax')

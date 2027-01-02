@@ -1,8 +1,16 @@
+import hashlib
+
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
+
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_IP_MAX_ATTEMPTS = 15
+LOGIN_WINDOW_SECONDS = 15 * 60  # 15 minutes
 
 from services.models import Project, Quotation, Review, ServiceRequest
 from services.views import SERVICE_CATEGORIES
@@ -42,14 +50,38 @@ def register_page(request):
     return render(request, 'accounts/register.html', {'form': form})
 
 
+def _client_ip(request):
+    return (request.META.get('REMOTE_ADDR') or 'unknown').strip()
+
+
+def _login_rate_keys(request, email):
+    ip_hash = hashlib.sha256(_client_ip(request).encode('utf-8')).hexdigest()[:16]
+    email_hash = hashlib.sha256((email or '').strip().lower().encode('utf-8')).hexdigest()[:16]
+    return f'karmiq_login_ip_{ip_hash}', f'karmiq_login_pair_{ip_hash}_{email_hash}'
+
+
 def login_page(request):
-    """Authenticate users by email and password and redirect by account type."""
+    """Authenticate users by email and password with brute-force rate limiting."""
     if request.user.is_authenticated:
         return redirect(get_dashboard_url_for_user(request.user))
 
     if request.method == 'POST':
+        email_attempt = (request.POST.get('email') or '').strip().lower()
+        ip_key, pair_key = _login_rate_keys(request, email_attempt)
+        ip_attempts = cache.get(ip_key, 0)
+        pair_attempts = cache.get(pair_key, 0)
+
+        if ip_attempts >= LOGIN_IP_MAX_ATTEMPTS or pair_attempts >= LOGIN_MAX_ATTEMPTS:
+            form = LoginForm(request=request, data=request.POST)
+            form.add_error(
+                None,
+                'Too many failed login attempts. Please wait 15 minutes before trying again.',
+            )
+            return render(request, 'accounts/login.html', {'form': form}, status=429)
+
         form = LoginForm(request=request, data=request.POST)
         if form.is_valid():
+            cache.delete(pair_key)
             user = form.get_user()
             login(request, user)
             if user.is_staff or user.is_superuser:
@@ -64,6 +96,9 @@ def login_page(request):
                 'You are logged in, but this account does not have a Worker or Customer profile.',
             )
             return redirect('services:home')
+        else:
+            cache.set(ip_key, ip_attempts + 1, LOGIN_WINDOW_SECONDS)
+            cache.set(pair_key, pair_attempts + 1, LOGIN_WINDOW_SECONDS)
     else:
         form = LoginForm(request=request)
 
@@ -197,8 +232,15 @@ def customer_dashboard(request):
     return render(request, 'accounts/customer_dashboard.html', context)
 
 
-def _is_safe_internal_url(url):
-    return bool(url) and url.startswith('/') and not url.startswith('//')
+def _is_safe_internal_url(url, request=None):
+    if not url:
+        return False
+    allowed_hosts = {request.get_host()} if request is not None else set()
+    return url_has_allowed_host_and_scheme(
+        url=url,
+        allowed_hosts=allowed_hosts,
+        require_https=bool(request and request.is_secure()),
+    ) and url.startswith('/') and not url.startswith('//')
 
 
 @login_required
@@ -229,7 +271,7 @@ def notification_open(request, pk):
     if not notification.is_read:
         notification.is_read = True
         notification.save(update_fields=['is_read'])
-    if _is_safe_internal_url(notification.link):
+    if _is_safe_internal_url(notification.link, request):
         return redirect(notification.link)
     return redirect('accounts:notifications')
 
@@ -243,7 +285,7 @@ def notification_mark_read(request, pk):
         notification.is_read = True
         notification.save(update_fields=['is_read'])
     next_url = request.POST.get('next', '').strip()
-    if _is_safe_internal_url(next_url):
+    if _is_safe_internal_url(next_url, request):
         return redirect(next_url)
     return redirect('accounts:notifications')
 
@@ -255,7 +297,7 @@ def notifications_mark_all_read(request):
     request.user.notifications.filter(is_read=False).update(is_read=True)
     messages.success(request, 'All notifications marked as read.')
     next_url = request.POST.get('next', '').strip()
-    if _is_safe_internal_url(next_url):
+    if _is_safe_internal_url(next_url, request):
         return redirect(next_url)
     return redirect('accounts:notifications')
 
@@ -268,6 +310,6 @@ def notification_delete(request, pk):
     notification.delete()
     messages.info(request, 'Notification deleted.')
     next_url = request.POST.get('next', '').strip()
-    if _is_safe_internal_url(next_url):
+    if _is_safe_internal_url(next_url, request):
         return redirect(next_url)
     return redirect('accounts:notifications')

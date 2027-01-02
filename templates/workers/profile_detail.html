@@ -195,6 +195,7 @@
                         <i class="bi bi-person-lines-fill text-primary me-2"></i>Contact &amp; Details
                     </h2>
                     <dl class="mb-0 small">
+                        {% if user.is_authenticated %}
                         <div class="profile-detail-row">
                             <dt class="text-muted">Phone Number</dt>
                             <dd class="fw-semibold text-dark mb-0">{{ worker_profile.phone_number|default:"Not provided" }}</dd>
@@ -203,6 +204,15 @@
                             <dt class="text-muted">Email Address</dt>
                             <dd class="fw-medium text-dark mb-0 text-break">{{ worker_profile.email|default:"Not provided" }}</dd>
                         </div>
+                        {% else %}
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Contact Details</dt>
+                            <dd class="text-muted mb-0">
+                                <i class="bi bi-lock me-1"></i>
+                                <a href="{% url 'accounts:login' %}" class="text-decoration-none fw-semibold">Log in</a> to view phone &amp; email.
+                            </dd>
+                        </div>
+                        {% endif %}
                         <div class="profile-detail-row">
                             <dt class="text-muted">Profession</dt>
                             <dd class="fw-medium text-dark mb-0">
@@ -241,40 +251,48 @@
 
                     {% if not is_owner %}
                     <div class="mt-3 pt-3 border-top">
-                        {% if user.is_authenticated and user.profile and user.profile.is_customer %}
-                            <form method="post" action="{% url 'services:conversation_start' %}" class="mb-2">
-                                {% csrf_token %}
-                                <input type="hidden" name="worker_profile_id" value="{{ worker_profile.pk }}">
-                                <button type="submit" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
-                                    <i class="bi bi-chat-dots me-1"></i>Message Worker
-                                </button>
-                            </form>
-                        {% endif %}
-                        {% if worker_profile.is_available %}
-                            {% if worker_profile.phone_number or worker_profile.email %}
-                                <div class="d-grid gap-2">
-                                    {% if worker_profile.phone_number %}
-                                        <a
-                                            href="tel:{{ worker_profile.phone_number|cut:' ' }}"
-                                            class="btn btn-outline-primary btn-karmiq-outline btn-sm"
-                                        >
-                                            <i class="bi bi-telephone me-1"></i>Call Worker
-                                        </a>
-                                    {% endif %}
-                                    {% if worker_profile.email %}
-                                        <a
-                                            href="mailto:{{ worker_profile.email }}"
-                                            class="btn btn-outline-primary btn-karmiq-outline btn-sm"
-                                        >
-                                            <i class="bi bi-envelope me-1"></i>Send Email
-                                        </a>
-                                    {% endif %}
+                        {% if user.is_authenticated %}
+                            {% if user.profile and user.profile.is_customer %}
+                                <form method="post" action="{% url 'services:conversation_start' %}" class="mb-2">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="worker_profile_id" value="{{ worker_profile.pk }}">
+                                    <button type="submit" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
+                                        <i class="bi bi-chat-dots me-1"></i>Message Worker
+                                    </button>
+                                </form>
+                            {% endif %}
+                            {% if worker_profile.is_available %}
+                                {% if worker_profile.phone_number or worker_profile.email %}
+                                    <div class="d-grid gap-2">
+                                        {% if worker_profile.phone_number %}
+                                            <a
+                                                href="tel:{{ worker_profile.phone_number|cut:' ' }}"
+                                                class="btn btn-outline-primary btn-karmiq-outline btn-sm"
+                                            >
+                                                <i class="bi bi-telephone me-1"></i>Call Worker
+                                            </a>
+                                        {% endif %}
+                                        {% if worker_profile.email %}
+                                            <a
+                                                href="mailto:{{ worker_profile.email }}"
+                                                class="btn btn-outline-primary btn-karmiq-outline btn-sm"
+                                            >
+                                                <i class="bi bi-envelope me-1"></i>Send Email
+                                            </a>
+                                        {% endif %}
+                                    </div>
+                                {% endif %}
+                            {% else %}
+                                <div class="small text-muted d-flex align-items-start gap-2">
+                                    <i class="bi bi-info-circle mt-1 flex-shrink-0"></i>
+                                    <span>This worker is currently marked <strong>Unavailable</strong> for new requests.</span>
                                 </div>
                             {% endif %}
                         {% else %}
-                            <div class="small text-muted d-flex align-items-start gap-2">
-                                <i class="bi bi-info-circle mt-1 flex-shrink-0"></i>
-                                <span>This worker is currently marked <strong>Unavailable</strong> for new requests.</span>
+                            <div class="d-grid gap-2">
+                                <a href="{% url 'accounts:login' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                    <i class="bi bi-box-arrow-in-right me-1"></i>Log In to Contact Worker
+                                </a>
                             </div>
                         {% endif %}
                     </div>

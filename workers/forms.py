@@ -1,5 +1,6 @@
 import os
 import re
+import uuid
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -15,24 +16,44 @@ User = get_user_model()
 
 PHONE_ALLOWED_RE = re.compile(r'^[0-9+\-\s()]+$')
 ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
+ALLOWED_IMAGE_FORMATS = {
+    'JPEG': '.jpg',
+    'PNG': '.png',
+    'WEBP': '.webp',
+}
 MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_IMAGE_DIMENSION_PX = 8000
 MAX_ADDITIONAL_IMAGES = 10
 
 
 def validate_image_file(file_obj, label='Image'):
-    """Validate uploaded image size, extension, and actual content via Pillow."""
+    """Validate size, extension, decoded format, dimensions, and sanitize filename."""
+    if not file_obj or getattr(file_obj, 'size', 0) <= 0:
+        raise ValidationError(f'{label} appears to be empty.')
     if file_obj.size > MAX_IMAGE_SIZE_BYTES:
         raise ValidationError(f'{label} must be 5 MB or smaller.')
-    ext = os.path.splitext(file_obj.name)[1].lower()
+    ext = os.path.splitext(os.path.basename(file_obj.name))[1].lower()
     if ext not in ALLOWED_IMAGE_EXTENSIONS:
         raise ValidationError(f'{label} must be a JPG, JPEG, PNG, or WEBP file.')
     try:
         file_obj.seek(0)
         with Image.open(file_obj) as img:
+            img_format = (img.format or '').upper()
+            width, height = img.size
             img.verify()
         file_obj.seek(0)
     except (UnidentifiedImageError, OSError, SyntaxError):
         raise ValidationError(f'{label} is not a valid image file.')
+
+    if img_format not in ALLOWED_IMAGE_FORMATS:
+        raise ValidationError(f'{label} content must be a real JPEG, PNG, or WEBP image.')
+    if width <= 0 or height <= 0 or width > MAX_IMAGE_DIMENSION_PX or height > MAX_IMAGE_DIMENSION_PX:
+        raise ValidationError(
+            f'{label} dimensions must not exceed {MAX_IMAGE_DIMENSION_PX}×{MAX_IMAGE_DIMENSION_PX} pixels.'
+        )
+
+    # Replace client-supplied filename with a safe random UUID name + verified extension.
+    file_obj.name = f'{uuid.uuid4().hex}{ALLOWED_IMAGE_FORMATS[img_format]}'
     return file_obj
 
 
