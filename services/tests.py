@@ -1460,3 +1460,219 @@ class ReviewAndRatingTests(TestCase):
             self.client.get(reverse('services:review_edit', args=[review.pk])).status_code,
             403,
         )
+
+
+class SmartQuotationAssistantTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.future_date = timezone.localdate() + timedelta(days=5)
+        self.customer = self._create_account('Priya Nair', 'priya.asst@example.com', UserProfile.AccountType.CUSTOMER)
+        self.worker = self._create_account(
+            'Aarav Sharma',
+            'aarav.asst@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+        )
+        self.worker_two = self._create_account(
+            'Rohan Verma',
+            'rohan.asst@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+        )
+        self.service_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Home Inverter & Wiring Setup',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Need concealed wiring and inverter setup with safety switchboard.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Flat 202, Green Residency',
+            estimated_budget='6000.00',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.OPEN,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession=''):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeAssistantPass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(user=user, profession=profession)
+        return user
+
+    def test_total_calculation_and_insufficient_historical_data(self):
+        from .quotation_assistant import calculate_quotation_estimate
+
+        estimate = calculate_quotation_estimate(
+            service_request=self.service_request,
+            material_cost='2000.00',
+            labour_cost='1500.00',
+            transportation_cost='300.00',
+            other_expenses='200.00',
+            expected_completion_days=3,
+        )
+        self.assertEqual(str(estimate['estimated_total']), '4000.00')
+        self.assertFalse(estimate['historical_range']['sufficient_data'])
+        self.assertIn('insufficient', estimate['historical_range']['explanation'].lower())
+        self.assertEqual(sum(row['share'] for row in estimate['cost_breakdown']), 100.0)
+        self.assertIn('Transportation: ₹300.00', estimate['draft_notes'])
+        self.assertIn('Other expenses: ₹200.00', estimate['draft_notes'])
+
+    def test_historical_price_range_shown_when_sufficient_data_exists(self):
+        from .models import Quotation
+        from .quotation_assistant import get_historical_price_range
+
+        for idx, price in enumerate(['3000.00', '4500.00', '6000.00']):
+            sr = ServiceRequest.objects.create(
+                customer=self.customer,
+                title=f'Past Electrical Job {idx}',
+                profession_required=WorkerProfile.Profession.ELECTRICIAN,
+                description='Historical electrical service request for pricing check.',
+                city='Bengaluru',
+                locality='HSR',
+                full_address='House 1',
+                preferred_completion_date=self.future_date,
+                status=ServiceRequest.Status.QUOTATIONS_RECEIVED,
+            )
+            Quotation.objects.create(
+                service_request=sr,
+                worker=self.worker_two,
+                worker_profile=self.worker_two.worker_profile,
+                estimated_total_price=price,
+                expected_completion_days=2,
+                proposal='Historical quotation proposal text.',
+                status=Quotation.Status.PENDING,
+            )
+
+        info = get_historical_price_range(WorkerProfile.Profession.ELECTRICIAN)
+        self.assertTrue(info['sufficient_data'])
+        self.assertEqual(info['sample_count'], 3)
+        self.assertEqual(float(info['min_price']), 3000.0)
+        self.assertEqual(float(info['max_price']), 6000.0)
+        self.assertEqual(float(info['median_price']), 4500.0)
+
+    def test_assistant_calculate_apply_and_manual_submit_flow(self):
+        from .models import Quotation
+
+        self.client.force_login(self.worker)
+        url = reverse('services:quotation_assistant', args=[self.service_request.pk])
+
+        # Generate breakdown (must NOT auto-create/send Quotation)
+        calc_res = self.client.post(
+            url,
+            {
+                'action': 'calculate',
+                'work_description': self.service_request.description,
+                'material_cost': '2500',
+                'labour_cost': '2000',
+                'transportation_cost': '300',
+                'other_expenses': '200',
+                'expected_completion_days': '3',
+            },
+        )
+        self.assertEqual(calc_res.status_code, 200)
+        self.assertContains(calc_res, '5000.00')
+        self.assertContains(calc_res, 'Draft Only')
+        self.assertEqual(Quotation.objects.count(), 0)
+
+        # Apply draft -> redirects to existing quotation_create prefilled (still NOT saved yet!)
+        apply_res = self.client.post(
+            url,
+            {
+                'action': 'apply',
+                'work_description': self.service_request.description,
+                'material_cost': '2500',
+                'labour_cost': '2000',
+                'transportation_cost': '300',
+                'other_expenses': '200',
+                'expected_completion_days': '3',
+            },
+            follow=True,
+        )
+        self.assertRedirects(apply_res, reverse('services:quotation_create', args=[self.service_request.pk]))
+        self.assertEqual(Quotation.objects.count(), 0)
+        self.assertContains(apply_res, '5000.00')
+        self.assertContains(apply_res, 'Transportation: ₹300.00')
+
+        # Worker reviews and submits final quotation manually -> saved cleanly & visible to customer
+        submit_res = self.client.post(
+            reverse('services:quotation_create', args=[self.service_request.pk]),
+            {
+                'estimated_total_price': '5000.00',
+                'expected_completion_days': '3',
+                'material_cost': '2500.00',
+                'labour_cost': '2000.00',
+                'proposal': 'Approved proposal covering wiring, inverter setup, and testing.',
+                'additional_notes': 'Transportation: ₹300.00 | Other expenses: ₹200.00',
+            },
+        )
+        self.assertRedirects(submit_res, reverse('services:my_quotations'))
+        self.assertEqual(Quotation.objects.count(), 1)
+
+        # Customer can compare it normally
+        self.client.force_login(self.customer)
+        compare_res = self.client.get(reverse('services:compare_quotations', args=[self.service_request.pk]))
+        self.assertEqual(compare_res.status_code, 200)
+        self.assertContains(compare_res, '5000.00')
+        self.assertContains(compare_res, 'Transportation: ₹300.00')
+
+    def test_validation_and_permissions(self):
+        from .models import Quotation
+
+        url = reverse('services:quotation_assistant', args=[self.service_request.pk])
+
+        # Unauthenticated redirects to login
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+        # Customer blocked (403)
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        # Worker cannot quote own request (403)
+        own_req = ServiceRequest.objects.create(
+            customer=self.worker,
+            title='Own Request For Assistant',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Edge case own request.',
+            city='Bengaluru',
+            locality='HSR',
+            full_address='House 1',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.OPEN,
+        )
+        self.client.force_login(self.worker)
+        self.assertEqual(
+            self.client.get(reverse('services:quotation_assistant', args=[own_req.pk])).status_code,
+            403,
+        )
+
+        # Negative and invalid costs rejected server-side
+        bad = self.client.post(
+            url,
+            {
+                'action': 'calculate',
+                'work_description': 'Valid work description text',
+                'material_cost': '-100',
+                'labour_cost': 'abc',
+                'transportation_cost': '0',
+                'other_expenses': '0',
+                'expected_completion_days': '0',
+            },
+        )
+        self.assertEqual(bad.status_code, 200)
+        errors = bad.context['form'].errors
+        self.assertIn('material_cost', errors)
+        self.assertIn('labour_cost', errors)
+        self.assertIn('expected_completion_days', errors)
+        self.assertEqual(Quotation.objects.count(), 0)

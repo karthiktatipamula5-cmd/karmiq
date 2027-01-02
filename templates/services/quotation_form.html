@@ -20,9 +20,16 @@
                             Share a clear price estimate, realistic timeline, and work plan with the customer.
                         </p>
                     </div>
-                    <a href="{% url 'services:request_detail' service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
-                        <i class="bi bi-arrow-left me-1"></i>Back to Job
-                    </a>
+                    <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                        {% if not is_edit %}
+                            <a href="{% url 'services:quotation_assistant' service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                <i class="bi bi-calculator me-1"></i>AI Quotation Assistant
+                            </a>
+                        {% endif %}
+                        <a href="{% url 'services:request_detail' service_request.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                            <i class="bi bi-arrow-left me-1"></i>Back to Job
+                        </a>
+                    </div>
                 </div>
 
                 <!-- Target Request Summary -->

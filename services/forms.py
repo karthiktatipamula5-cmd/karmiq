@@ -320,6 +320,134 @@ class QuotationForm(forms.ModelForm):
         return cleaned
 
 
+class QuotationAssistantForm(forms.Form):
+    """Validated input form for the transparent Smart Quotation Assistant."""
+
+    work_description = forms.CharField(
+        label='Customer Work Description',
+        required=True,
+        max_length=2000,
+        widget=forms.Textarea(attrs={
+            'class': 'form-control',
+            'rows': 3,
+            'placeholder': 'Review or refine the work description for cost breakdown...',
+        }),
+    )
+    material_cost = forms.DecimalField(
+        label='Estimated Material Cost',
+        required=False,
+        max_digits=10,
+        decimal_places=2,
+        initial=Decimal('0.00'),
+        widget=forms.NumberInput(attrs={
+            'class': 'form-control assistant-cost-input',
+            'min': '0',
+            'step': '0.01',
+            'placeholder': '0.00',
+        }),
+    )
+    labour_cost = forms.DecimalField(
+        label='Estimated Labour Cost',
+        required=False,
+        max_digits=10,
+        decimal_places=2,
+        initial=Decimal('0.00'),
+        widget=forms.NumberInput(attrs={
+            'class': 'form-control assistant-cost-input',
+            'min': '0',
+            'step': '0.01',
+            'placeholder': '0.00',
+        }),
+    )
+    transportation_cost = forms.DecimalField(
+        label='Transportation Cost',
+        required=False,
+        max_digits=10,
+        decimal_places=2,
+        initial=Decimal('0.00'),
+        widget=forms.NumberInput(attrs={
+            'class': 'form-control assistant-cost-input',
+            'min': '0',
+            'step': '0.01',
+            'placeholder': '0.00',
+        }),
+    )
+    other_expenses = forms.DecimalField(
+        label='Other Expenses',
+        required=False,
+        max_digits=10,
+        decimal_places=2,
+        initial=Decimal('0.00'),
+        widget=forms.NumberInput(attrs={
+            'class': 'form-control assistant-cost-input',
+            'min': '0',
+            'step': '0.01',
+            'placeholder': '0.00',
+        }),
+    )
+    expected_completion_days = forms.IntegerField(
+        label='Expected Completion Time (Days)',
+        required=True,
+        min_value=1,
+        max_value=365,
+        initial=1,
+        widget=forms.NumberInput(attrs={
+            'class': 'form-control',
+            'min': '1',
+            'max': '365',
+            'placeholder': 'e.g., 3',
+        }),
+    )
+
+    def _clean_cost(self, field_name, label):
+        value = self.cleaned_data.get(field_name)
+        if value is None:
+            return Decimal('0.00')
+        if value < 0:
+            raise ValidationError(f'{label} cannot be negative.')
+        if value > MAX_BUDGET:
+            raise ValidationError(f'Please enter a realistic {label.lower()}.')
+        return value
+
+    def clean_material_cost(self):
+        return self._clean_cost('material_cost', 'Material cost')
+
+    def clean_labour_cost(self):
+        return self._clean_cost('labour_cost', 'Labour cost')
+
+    def clean_transportation_cost(self):
+        return self._clean_cost('transportation_cost', 'Transportation cost')
+
+    def clean_other_expenses(self):
+        return self._clean_cost('other_expenses', 'Other expenses')
+
+    def clean_work_description(self):
+        desc = self.cleaned_data['work_description'].strip()
+        if len(desc) < 5:
+            raise ValidationError('Please enter at least 5 characters describing the work.')
+        return desc
+
+    def clean(self):
+        cleaned = super().clean()
+        if any(field in self.errors for field in (
+            'material_cost', 'labour_cost', 'transportation_cost', 'other_expenses'
+        )):
+            return cleaned
+
+        total = (
+            cleaned.get('material_cost', Decimal('0.00'))
+            + cleaned.get('labour_cost', Decimal('0.00'))
+            + cleaned.get('transportation_cost', Decimal('0.00'))
+            + cleaned.get('other_expenses', Decimal('0.00'))
+        )
+        if total <= 0:
+            raise ValidationError('Please enter at least one positive cost amount so the total is greater than ₹0.')
+        if total > MAX_BUDGET:
+            raise ValidationError('Estimated total exceeds the allowed limit.')
+        cleaned['estimated_total'] = total
+        return cleaned
+
+
 class ProjectUpdateForm(forms.ModelForm):
     """Form for the assigned worker to log historical progress updates with photos."""
 

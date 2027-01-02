@@ -190,9 +190,14 @@
                         <p class="small text-muted mb-3">
                             Interested in this job? Send your price estimate, timeline, and proposal.
                         </p>
-                        <a href="{% url 'services:quotation_create' service_request.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
-                            <i class="bi bi-send me-1"></i>Submit Quotation
-                        </a>
+                        <div class="d-grid gap-2">
+                            <a href="{% url 'services:quotation_create' service_request.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
+                                <i class="bi bi-send me-1"></i>Submit Quotation
+                            </a>
+                            <a href="{% url 'services:quotation_assistant' service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm w-100">
+                                <i class="bi bi-calculator me-1"></i>AI Quotation Assistant
+                            </a>
+                        </div>
                     {% else %}
                         <p class="small text-muted mb-0">
                             This request is no longer accepting new quotations.

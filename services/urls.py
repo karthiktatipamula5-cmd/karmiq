@@ -22,6 +22,11 @@ urlpatterns = [
     path('jobs/', views.available_jobs, name='available_jobs'),
     # Worker Quotation Management
     path('jobs/<int:request_pk>/quote/', views.quotation_create, name='quotation_create'),
+    path(
+        'jobs/<int:request_pk>/quote/assistant/',
+        views.quotation_assistant,
+        name='quotation_assistant',
+    ),
     path('quotations/', views.my_quotations, name='my_quotations'),
     path('quotations/<int:pk>/edit/', views.quotation_edit, name='quotation_edit'),
     path('quotations/<int:pk>/withdraw/', views.quotation_withdraw, name='quotation_withdraw'),

@@ -1598,3 +1598,20 @@ body {
     border-color: #a7f3d0;
     font-weight: 600;
 }
+
+/* ==========================================================================
+   Smart Quotation Assistant
+   ========================================================================== */
+.live-total-box {
+    background-color: #f8fbff;
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    padding: 0.95rem 1.15rem;
+}
+
+.live-total-amount {
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: var(--karmiq-primary);
+    line-height: 1.1;
+}

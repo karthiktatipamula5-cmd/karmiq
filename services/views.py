@@ -19,9 +19,14 @@ from workers.models import WorkerProfile
 from .forms import (
     AvailableJobsFilterForm,
     ProjectUpdateForm,
+    QuotationAssistantForm,
     QuotationForm,
     ReviewForm,
     ServiceRequestForm,
+)
+from .quotation_assistant import (
+    calculate_quotation_estimate,
+    get_historical_price_range,
 )
 from .models import (
     Project,
@@ -613,6 +618,7 @@ def quotation_create(request, request_pk):
         return redirect('services:my_quotations')
 
     worker_profile, _ = WorkerProfile.objects.get_or_create(user=request.user)
+    assistant_draft = None
 
     if request.method == 'POST':
         form = QuotationForm(request.POST)
@@ -650,14 +656,104 @@ def quotation_create(request, request_pk):
             )
             return redirect('services:my_quotations')
     else:
-        form = QuotationForm()
+        session_key = f'quotation_assistant_draft_{service_request.pk}'
+        assistant_draft = request.session.pop(session_key, None)
+        if assistant_draft:
+            form = QuotationForm(initial=assistant_draft)
+            messages.info(
+                request,
+                'Estimate loaded from Smart Quotation Assistant. Review and approve every detail before submitting.',
+            )
+        else:
+            form = QuotationForm()
 
     context = {
         'form': form,
         'service_request': service_request,
         'is_edit': False,
+        'from_assistant': bool(request.method == 'GET' and assistant_draft),
     }
     return render(request, 'services/quotation_form.html', context)
+
+
+@worker_required
+def quotation_assistant(request, request_pk):
+    """Smart Quotation Assistant: transparent cost calculator & draft helper."""
+    service_request = get_object_or_404(
+        ServiceRequest.objects.select_related('customer', 'customer__profile'),
+        pk=request_pk,
+    )
+
+    if service_request.customer_id == request.user.id:
+        return _forbidden_response(
+            request,
+            'You cannot prepare a quotation for your own service request.',
+            required_role_label='Other Worker',
+        )
+
+    if not service_request.is_available_for_quotation:
+        messages.warning(request, 'This service request is no longer accepting quotations.')
+        return redirect('services:available_jobs')
+
+    existing_active = Quotation.objects.filter(
+        service_request=service_request,
+        worker=request.user,
+        status__in=Quotation.ACTIVE_STATUSES,
+    ).first()
+    if existing_active is not None:
+        messages.info(
+            request,
+            'You already have an active quotation for this service request.',
+        )
+        if existing_active.can_edit:
+            return redirect('services:quotation_edit', pk=existing_active.pk)
+        return redirect('services:my_quotations')
+
+    estimate = None
+    historical_info = get_historical_price_range(service_request.profession_required)
+
+    if request.method == 'POST':
+        form = QuotationAssistantForm(request.POST)
+        if form.is_valid():
+            estimate = calculate_quotation_estimate(
+                service_request=service_request,
+                material_cost=form.cleaned_data['material_cost'],
+                labour_cost=form.cleaned_data['labour_cost'],
+                transportation_cost=form.cleaned_data['transportation_cost'],
+                other_expenses=form.cleaned_data['other_expenses'],
+                expected_completion_days=form.cleaned_data['expected_completion_days'],
+                work_description=form.cleaned_data['work_description'],
+            )
+            action = request.POST.get('action', 'calculate').strip().lower()
+            if action == 'apply':
+                # Never auto-send: store draft for worker review in existing QuotationForm.
+                session_key = f'quotation_assistant_draft_{service_request.pk}'
+                request.session[session_key] = {
+                    'estimated_total_price': str(estimate['estimated_total']),
+                    'expected_completion_days': estimate['expected_completion_days'],
+                    'material_cost': str(estimate['material_cost']),
+                    'labour_cost': str(estimate['labour_cost']),
+                    'proposal': estimate['draft_proposal'],
+                    'additional_notes': estimate['draft_notes'],
+                }
+                return redirect('services:quotation_create', request_pk=service_request.pk)
+    else:
+        form = QuotationAssistantForm(initial={
+            'work_description': service_request.description,
+            'material_cost': '0.00',
+            'labour_cost': '0.00',
+            'transportation_cost': '0.00',
+            'other_expenses': '0.00',
+            'expected_completion_days': 1,
+        })
+
+    context = {
+        'form': form,
+        'service_request': service_request,
+        'estimate': estimate,
+        'historical_info': historical_info,
+    }
+    return render(request, 'services/quotation_assistant.html', context)
 
 
 @worker_required

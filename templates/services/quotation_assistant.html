@@ -1,0 +1,318 @@
+{% extends "base.html" %}
+
+{% block title %}AI Quotation Assistant — {{ service_request.title }} — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4">
+            <div>
+                <span class="section-badge mb-2">
+                    <i class="bi bi-calculator me-1"></i>Transparent Rule-Based Assistant
+                </span>
+                <h1 class="dashboard-title mb-1">Smart Quotation Assistant</h1>
+                <p class="text-muted small mb-0">
+                    Organize costs, see live totals, and review real KARMIQ historical data (when available) before submitting your final quotation.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                <a href="{% url 'services:quotation_create' service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                    <i class="bi bi-pencil-square me-1"></i>Manual Form
+                </a>
+                <a href="{% url 'services:request_detail' service_request.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                    <i class="bi bi-arrow-left me-1"></i>Back to Job
+                </a>
+            </div>
+        </div>
+
+        <!-- Target Service Request Summary -->
+        <div class="dashboard-card mb-4">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <span class="info-chip info-chip-xs">
+                    <i class="bi bi-briefcase me-1"></i>{{ service_request.get_profession_required_display }}
+                </span>
+                <span class="request-status-pill {{ service_request.status_style }}">
+                    {{ service_request.get_status_display }}
+                </span>
+            </div>
+            <h2 class="dashboard-card-title mb-1">{{ service_request.title }}</h2>
+            <div class="d-flex flex-wrap gap-3 small text-muted">
+                <span><i class="bi bi-geo-alt text-primary me-1"></i>{{ service_request.locality }}, {{ service_request.city }}</span>
+                <span><i class="bi bi-calendar-event text-primary me-1"></i>Preferred date: {{ service_request.preferred_completion_date|date:"M d, Y" }}</span>
+                {% if service_request.estimated_budget %}
+                    <span><i class="bi bi-currency-rupee text-primary me-1"></i>Customer budget: <strong class="text-dark">&#8377;{{ service_request.estimated_budget|floatformat:"2" }}</strong></span>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="row g-4 align-items-start">
+            <!-- Left: Cost Inputs Form -->
+            <div class="col-lg-6">
+                <form method="post" novalidate class="dashboard-card" id="assistantForm">
+                    {% csrf_token %}
+
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-sliders text-primary me-2"></i>Cost Components &amp; Scope
+                    </h2>
+
+                    {% if form.non_field_errors %}
+                    <div class="alert alert-danger karmiq-alert mb-3" role="alert">
+                        {% for error in form.non_field_errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <div class="mb-3">
+                        <label for="{{ form.work_description.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.work_description.label }}
+                        </label>
+                        {{ form.work_description }}
+                        {% for error in form.work_description.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-6">
+                            <label for="{{ form.material_cost.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.material_cost.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.material_cost }}
+                            </div>
+                            {% for error in form.material_cost.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-sm-6">
+                            <label for="{{ form.labour_cost.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.labour_cost.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.labour_cost }}
+                            </div>
+                            {% for error in form.labour_cost.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-sm-6">
+                            <label for="{{ form.transportation_cost.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.transportation_cost.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.transportation_cost }}
+                            </div>
+                            {% for error in form.transportation_cost.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-sm-6">
+                            <label for="{{ form.other_expenses.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.other_expenses.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.other_expenses }}
+                            </div>
+                            {% for error in form.other_expenses.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-sm-6">
+                            <label for="{{ form.expected_completion_days.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.expected_completion_days.label }}
+                            </label>
+                            {{ form.expected_completion_days }}
+                            {% for error in form.expected_completion_days.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <!-- Live Auto-Calculated Total -->
+                    <div class="live-total-box mb-4">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="small fw-semibold text-muted text-uppercase">Live Estimated Total</div>
+                                <div class="small text-muted">Material + Labour + Transportation + Other</div>
+                            </div>
+                            <div class="live-total-amount" id="liveEstimatedTotal">&#8377;0.00</div>
+                        </div>
+                    </div>
+
+                    <div class="d-grid gap-2">
+                        <button type="submit" name="action" value="calculate" class="btn btn-primary btn-karmiq-primary">
+                            <i class="bi bi-calculator me-1"></i>Generate Breakdown &amp; Review Estimate
+                        </button>
+                        <button type="submit" name="action" value="apply" class="btn btn-outline-primary btn-karmiq-outline">
+                            <i class="bi bi-arrow-right-circle me-1"></i>Use in Quotation Form (Review Before Sending)
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Right: Assistant Output Panel -->
+            <div class="col-lg-6">
+                {% if estimate %}
+                <div class="dashboard-card mb-4">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                        <h2 class="dashboard-card-title mb-0">
+                            <i class="bi bi-file-earmark-bar-graph text-primary me-2"></i>Assistant Estimate Output
+                        </h2>
+                        <span class="badge rounded-pill text-bg-light border text-secondary">Draft Only</span>
+                    </div>
+
+                    <!-- Work Summary -->
+                    <div class="mb-3">
+                        <h3 class="small fw-bold text-uppercase text-muted mb-1">Work Summary</h3>
+                        <p class="small text-dark mb-2">{{ estimate.work_summary }}</p>
+                        <ul class="small text-muted mb-0 ps-3">
+                            {% for hint in estimate.scope_hints %}
+                                <li>{{ hint }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <hr class="my-3 border-subtle">
+
+                    <!-- Cost Breakdown -->
+                    <div class="mb-3">
+                        <h3 class="small fw-bold text-uppercase text-muted mb-2">Cost Breakdown</h3>
+                        <div class="d-flex flex-column gap-2">
+                            {% for row in estimate.cost_breakdown %}
+                            <div>
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span class="text-dark">{{ row.label }}</span>
+                                    <span class="fw-semibold text-dark">
+                                        &#8377;{{ row.amount|floatformat:"2" }}
+                                        <span class="text-muted fw-normal">({{ row.share }}%)</span>
+                                    </span>
+                                </div>
+                                <div class="progress karmiq-progress" style="height: 6px;">
+                                    <div class="progress-bar bg-primary" style="width: {{ row.share }}%;"></div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="live-total-box mt-3">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-dark">Estimated Total</span>
+                                <span class="live-total-amount">&#8377;{{ estimate.estimated_total|floatformat:"2" }}</span>
+                            </div>
+                            <div class="small text-muted mt-1">{{ estimate.calculation_explanation }}</div>
+                        </div>
+                    </div>
+
+                    <!-- Timeline -->
+                    <div class="small text-muted mb-3">
+                        <i class="bi bi-calendar-check text-primary me-1"></i>
+                        Estimated completion time:
+                        <strong class="text-dark">{{ estimate.expected_completion_days }} day{{ estimate.expected_completion_days|pluralize }}</strong>
+                    </div>
+
+                    <!-- Historical Data Range -->
+                    <div class="why-box mb-3">
+                        <div class="small fw-bold text-dark mb-1">
+                            <i class="bi bi-bar-chart text-primary me-1"></i>Historical Price Range
+                        </div>
+                        {% if estimate.historical_range.sufficient_data %}
+                            <div class="small text-dark fw-semibold mb-1">
+                                &#8377;{{ estimate.historical_range.min_price|floatformat:"2" }}
+                                &ndash;
+                                &#8377;{{ estimate.historical_range.max_price|floatformat:"2" }}
+                                <span class="text-muted fw-normal">
+                                    (Median: &#8377;{{ estimate.historical_range.median_price|floatformat:"2" }})
+                                </span>
+                            </div>
+                        {% endif %}
+                        <p class="small text-muted mb-0">{{ estimate.historical_range.explanation }}</p>
+                    </div>
+
+                    <!-- Assumptions -->
+                    <div class="mb-3">
+                        <h3 class="small fw-bold text-uppercase text-muted mb-1">Important Assumptions</h3>
+                        <ul class="small text-muted mb-0 ps-3">
+                            {% for item in estimate.assumptions %}
+                                <li>{{ item }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <div class="small text-info fw-medium">
+                        <i class="bi bi-shield-check me-1"></i>
+                        Not sent yet. Click <strong>Use in Quotation Form</strong> on the left to review, edit, and submit.
+                    </div>
+                </div>
+                {% else %}
+                <div class="dashboard-card">
+                    <h2 class="dashboard-card-title mb-2">
+                        <i class="bi bi-info-circle text-primary me-2"></i>How This Assistant Works
+                    </h2>
+                    <p class="small text-muted mb-3">
+                        This tool uses deterministic Python calculations — <strong>no external AI APIs</strong> and
+                        <strong>no fake market prices</strong>.
+                    </p>
+                    <ul class="small text-muted ps-3 mb-3">
+                        <li>Enter Material, Labour, Transportation, and Other expenses to calculate the exact total live.</li>
+                        <li>Click <strong>Generate Breakdown &amp; Review Estimate</strong> to see a full share breakdown, work summary, and assumptions.</li>
+                        <li>Click <strong>Use in Quotation Form</strong> to transfer the draft into the standard quotation form where you approve and submit it.</li>
+                    </ul>
+
+                    <div class="why-box">
+                        <div class="small fw-bold text-dark mb-1">
+                            <i class="bi bi-database text-primary me-1"></i>Category Pricing Data Status
+                        </div>
+                        {% if historical_info.sufficient_data %}
+                            <div class="small text-dark fw-semibold mb-1">
+                                &#8377;{{ historical_info.min_price|floatformat:"2" }} &ndash; &#8377;{{ historical_info.max_price|floatformat:"2" }}
+                            </div>
+                        {% endif %}
+                        <p class="small text-muted mb-0">{{ historical_info.explanation }}</p>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const ids = [
+        'id_material_cost',
+        'id_labour_cost',
+        'id_transportation_cost',
+        'id_other_expenses',
+    ];
+    const totalEl = document.getElementById('liveEstimatedTotal');
+    const inputs = ids.map((id) => document.getElementById(id)).filter(Boolean);
+
+    const parseAmount = (el) => {
+        const val = parseFloat(el.value);
+        return Number.isFinite(val) && val > 0 ? val : 0;
+    };
+
+    const updateTotal = () => {
+        if (!totalEl) return;
+        const sum = inputs.reduce((acc, el) => acc + parseAmount(el), 0);
+        totalEl.textContent = '₹' + sum.toLocaleString('en-IN', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        });
+    };
+
+    inputs.forEach((el) => el.addEventListener('input', updateTotal));
+    updateTotal();
+});
+</script>
+{% endblock %}
