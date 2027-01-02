@@ -45,4 +45,7 @@ urlpatterns = [
         views.project_confirm_completion,
         name='project_confirm_completion',
     ),
+    # Reviews & Ratings
+    path('projects/<int:project_pk>/review/', views.review_create, name='review_create'),
+    path('reviews/<int:pk>/edit/', views.review_edit, name='review_edit'),
 ]

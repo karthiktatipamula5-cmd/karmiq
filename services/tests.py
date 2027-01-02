@@ -1243,3 +1243,220 @@ class ProjectTrackingTests(TestCase):
         self.client.force_login(self.customer)
         self.assertEqual(self.client.get(reverse('services:project_add_update', args=[project.pk])).status_code, 403)
         self.assertEqual(self.client.post(reverse('services:project_start', args=[project.pk])).status_code, 403)
+
+
+class ReviewAndRatingTests(TestCase):
+    def setUp(self):
+        from .models import Project, Quotation
+        self.future_date = timezone.localdate() + timedelta(days=5)
+        self.customer_one = self._create_account(
+            'Priya Nair',
+            'priya.rev@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.customer_two = self._create_account(
+            'Arjun Menon',
+            'arjun.rev@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker = self._create_account(
+            'Aarav Sharma',
+            'aarav.rev@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.CARPENTER,
+        )
+        self.completed_project_1 = self._create_project(
+            self.customer_one,
+            'Custom Bookshelf Build',
+            Project.Status.COMPLETED,
+        )
+        self.completed_project_2 = self._create_project(
+            self.customer_two,
+            'Bedroom Wardrobe Repair',
+            Project.Status.COMPLETED,
+        )
+        self.incomplete_project = self._create_project(
+            self.customer_one,
+            'Ongoing Kitchen Cabinet',
+            Project.Status.IN_PROGRESS,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession=''):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeReviewPass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(user=user, profession=profession)
+        return user
+
+    def _create_project(self, customer, title, status):
+        from .models import Project, Quotation
+        sr = ServiceRequest.objects.create(
+            customer=customer,
+            title=title,
+            profession_required=WorkerProfile.Profession.CARPENTER,
+            description='Woodwork request created for review testing.',
+            city='Bengaluru',
+            locality='Koramangala',
+            full_address='House 10, 5th Block',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.COMPLETED if status == Project.Status.COMPLETED else ServiceRequest.Status.IN_PROGRESS,
+        )
+        q = Quotation.objects.create(
+            service_request=sr,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            estimated_total_price='5000.00',
+            expected_completion_days=4,
+            proposal='Clean carpentry work with quality plywood finish.',
+            status=Quotation.Status.ACCEPTED,
+        )
+        return Project.objects.create(
+            customer=customer,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            service_request=sr,
+            accepted_quotation=q,
+            title=title,
+            status=status,
+            progress_percentage=100 if status == Project.Status.COMPLETED else 50,
+            customer_confirmed=(status == Project.Status.COMPLETED),
+            expected_completion_date=self.future_date,
+        )
+
+    def test_customer_can_review_completed_project_and_updates_average(self):
+        from accounts.models import Notification
+        from .models import Review
+
+        # Customer 1 reviews completed_project_1 with 5 stars
+        self.client.force_login(self.customer_one)
+        dash_before = self.client.get(reverse('accounts:customer_dashboard'))
+        self.assertContains(dash_before, 'Ready for Your Review')
+        self.assertContains(dash_before, 'Custom Bookshelf Build')
+
+        res1 = self.client.post(
+            reverse('services:review_create', args=[self.completed_project_1.pk]),
+            {'rating': '5', 'comment': 'Excellent craftsmanship and delivered right on time!'},
+        )
+        self.assertRedirects(res1, reverse('services:project_detail', args=[self.completed_project_1.pk]))
+        self.assertEqual(self.worker.worker_profile.average_rating, 5.0)
+        self.assertEqual(self.worker.worker_profile.total_reviews, 1)
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.worker, title='New Review Received').exists()
+        )
+
+        # Customer 2 reviews completed_project_2 with 3 stars -> avg becomes 4.0
+        self.client.force_login(self.customer_two)
+        self.client.post(
+            reverse('services:review_create', args=[self.completed_project_2.pk]),
+            {'rating': '3', 'comment': 'Decent work overall though finishing took extra time.'},
+        )
+        self.assertEqual(self.worker.worker_profile.average_rating, 4.0)
+        self.assertEqual(self.worker.worker_profile.total_reviews, 2)
+
+        # Customer 2 edits review from 3 -> 4 -> avg updates automatically to 4.5
+        rev2 = Review.objects.get(project=self.completed_project_2)
+        edit_res = self.client.post(
+            reverse('services:review_edit', args=[rev2.pk]),
+            {'rating': '4', 'comment': 'Very happy after final adjustment and clean-up.'},
+        )
+        self.assertRedirects(edit_res, reverse('services:project_detail', args=[self.completed_project_2.pk]))
+        self.assertEqual(self.worker.worker_profile.average_rating, 4.5)
+        self.assertEqual(self.worker.worker_profile.total_reviews, 2)
+
+        # Worker dashboard My Reviews & public profile show updated average & feedback
+        self.client.force_login(self.worker)
+        w_dash = self.client.get(reverse('accounts:worker_dashboard'))
+        self.assertContains(w_dash, 'My Reviews')
+        self.assertContains(w_dash, '4.5')
+        self.assertContains(w_dash, 'Excellent craftsmanship')
+
+        profile = self.client.get(reverse('workers:profile_detail', args=[self.worker.worker_profile.pk]))
+        self.assertContains(profile, 'Reviews &amp; Ratings')
+        self.assertContains(profile, '4.5')
+        self.assertContains(profile, '2 reviews')
+
+    def test_cannot_review_incomplete_project_or_invalid_rating(self):
+        from .models import Review
+
+        self.client.force_login(self.customer_one)
+        # Incomplete project redirects with warning
+        inc_res = self.client.get(
+            reverse('services:review_create', args=[self.incomplete_project.pk])
+        )
+        self.assertRedirects(inc_res, reverse('services:project_detail', args=[self.incomplete_project.pk]))
+        self.assertEqual(Review.objects.count(), 0)
+
+        # Out-of-range rating & short comment rejected server-side
+        bad_res = self.client.post(
+            reverse('services:review_create', args=[self.completed_project_1.pk]),
+            {'rating': '6', 'comment': 'Good'},
+        )
+        self.assertEqual(bad_res.status_code, 200)
+        self.assertIn('rating', bad_res.context['form'].errors)
+        self.assertIn('comment', bad_res.context['form'].errors)
+        self.assertEqual(Review.objects.count(), 0)
+
+    def test_duplicate_reviews_and_unauthorized_access_blocked(self):
+        from django.db import IntegrityError
+        from .models import Review
+
+        review = Review.objects.create(
+            project=self.completed_project_1,
+            customer=self.customer_one,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            rating=5,
+            comment='Super clean work and very polite professional.',
+        )
+
+        # Duplicate review via view redirects to edit
+        self.client.force_login(self.customer_one)
+        dup_res = self.client.get(
+            reverse('services:review_create', args=[self.completed_project_1.pk])
+        )
+        self.assertRedirects(dup_res, reverse('services:review_edit', args=[review.pk]))
+
+        # Duplicate review at DB level raises IntegrityError (OneToOneField)
+        from django.db import transaction
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Review.objects.create(
+                    project=self.completed_project_1,
+                    customer=self.customer_one,
+                    worker=self.worker,
+                    worker_profile=self.worker.worker_profile,
+                    rating=4,
+                    comment='Trying to insert a duplicate review row.',
+                )
+
+        # Another customer cannot review or edit customer_one's review
+        self.client.force_login(self.customer_two)
+        self.assertEqual(
+            self.client.get(reverse('services:review_create', args=[self.completed_project_1.pk])).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(reverse('services:review_edit', args=[review.pk])).status_code,
+            403,
+        )
+
+        # Worker cannot review themselves or edit customer's review
+        self.client.force_login(self.worker)
+        self.assertEqual(
+            self.client.get(reverse('services:review_create', args=[self.completed_project_1.pk])).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(reverse('services:review_edit', args=[review.pk])).status_code,
+            403,
+        )

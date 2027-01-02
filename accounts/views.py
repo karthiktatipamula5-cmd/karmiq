@@ -4,7 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from services.models import Project, Quotation, ServiceRequest
+from services.models import Project, Quotation, Review, ServiceRequest
 from services.views import SERVICE_CATEGORIES
 from workers.models import WorkerProfile
 
@@ -108,6 +108,11 @@ def worker_dashboard(request):
         'active': worker_projects_qs.filter(status__in=Project.ACTIVE_STATUSES).count(),
         'completed': worker_projects_qs.filter(status=Project.Status.COMPLETED).count(),
     }
+    recent_projects = worker_projects_qs.select_related('service_request')[:3]
+    worker_reviews = worker_profile.reviews.select_related(
+        'customer', 'customer__profile', 'project'
+    )
+    rating_summary = worker_profile.rating_summary
     context = {
         'profile': request.user.profile,
         'email': request.user.email,
@@ -118,7 +123,9 @@ def worker_dashboard(request):
         'quotation_stats': quotation_stats,
         'recent_quotations': recent_quotations,
         'project_stats': project_stats,
-        'recent_projects': worker_projects_qs.select_related('service_request')[:3],
+        'recent_projects': recent_projects,
+        'rating_summary': rating_summary,
+        'recent_reviews': worker_reviews[:5],
         'recent_notifications': request.user.notifications.all()[:3],
     }
     return render(request, 'accounts/worker_dashboard.html', context)
@@ -153,6 +160,20 @@ def customer_dashboard(request):
         'total': all_requests.count(),
         'open': all_requests.filter(status=ServiceRequest.Status.OPEN).count(),
     }
+    submitted_reviews = Review.objects.filter(customer=request.user).select_related(
+        'project',
+        'worker_profile',
+        'worker_profile__user',
+        'worker_profile__user__profile',
+    )
+    projects_to_review = (
+        Project.objects.filter(
+            customer=request.user,
+            status=Project.Status.COMPLETED,
+            review__isnull=True,
+        )
+        .select_related('worker_profile', 'worker_profile__user', 'worker_profile__user__profile')
+    )
     context = {
         'profile': request.user.profile,
         'email': request.user.email,
@@ -166,6 +187,8 @@ def customer_dashboard(request):
         ).count(),
         'project_stats': project_stats,
         'recent_projects': customer_projects_qs[:3],
+        'submitted_reviews': submitted_reviews,
+        'projects_to_review': projects_to_review,
         'recent_notifications': request.user.notifications.all()[:3],
     }
     return render(request, 'accounts/customer_dashboard.html', context)

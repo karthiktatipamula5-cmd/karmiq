@@ -406,3 +406,52 @@ class ProjectUpdateImage(models.Model):
 
     def __str__(self):
         return f'Progress photo for {self.project_update.project.title}'
+
+
+class Review(models.Model):
+    """Customer rating (1–5 stars) and feedback for a completed Project."""
+
+    project = models.OneToOneField(
+        Project,
+        on_delete=models.CASCADE,
+        related_name='review',
+    )
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='submitted_reviews',
+    )
+    worker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='received_reviews',
+    )
+    worker_profile = models.ForeignKey(
+        WorkerProfile,
+        on_delete=models.CASCADE,
+        related_name='reviews',
+    )
+    rating = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+    )
+    comment = models.TextField(max_length=1200)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    @property
+    def filled_stars(self):
+        return range(self.rating)
+
+    @property
+    def empty_stars(self):
+        return range(5 - self.rating)
+
+    @property
+    def is_edited(self):
+        return (self.updated_at - self.created_at).total_seconds() > 2
+
+    def __str__(self):
+        return f'{self.rating}/5 for {self.worker_profile.full_name} ({self.project.title})'

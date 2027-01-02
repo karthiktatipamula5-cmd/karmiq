@@ -74,6 +74,14 @@
                         >
                             <i class="bi bi-check2-circle me-1"></i>Confirm Completion
                         </button>
+                    {% elif can_review %}
+                        <a href="{% url 'services:review_create' project.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                            <i class="bi bi-star-fill me-1"></i>Write a Review
+                        </a>
+                    {% elif is_customer_owner and existing_review %}
+                        <a href="{% url 'services:review_edit' existing_review.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                            <i class="bi bi-pencil-square me-1"></i>Edit Review
+                        </a>
                     {% endif %}
                 </div>
             </div>
@@ -292,6 +300,46 @@
                         View Original Request
                     </a>
                 </div>
+
+                {% if project.is_completed %}
+                <!-- Customer Review Card -->
+                <div class="dashboard-card mt-4">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <h2 class="dashboard-card-title mb-0">
+                            <i class="bi bi-star-fill text-warning me-2"></i>Customer Review
+                        </h2>
+                        {% if is_customer_owner and existing_review %}
+                            <a href="{% url 'services:review_edit' existing_review.pk %}" class="small fw-semibold text-decoration-none">
+                                Edit
+                            </a>
+                        {% endif %}
+                    </div>
+                    {% if existing_review %}
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <span class="star-display" aria-label="{{ existing_review.rating }} out of 5 stars">
+                                {% for _ in existing_review.filled_stars %}<i class="bi bi-star-fill text-warning"></i>{% endfor %}{% for _ in existing_review.empty_stars %}<i class="bi bi-star text-muted"></i>{% endfor %}
+                            </span>
+                            <span class="small fw-bold text-dark">{{ existing_review.rating }}/5</span>
+                        </div>
+                        <p class="small text-muted mb-2">{{ existing_review.comment|linebreaksbr }}</p>
+                        <div class="small text-muted">
+                            Posted {{ existing_review.created_at|date:"M d, Y" }}
+                            {% if existing_review.is_edited %}(edited){% endif %}
+                        </div>
+                    {% elif can_review %}
+                        <p class="small text-muted mb-3">
+                            How was your experience with {{ project.worker_profile.full_name }}?
+                        </p>
+                        <a href="{% url 'services:review_create' project.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
+                            <i class="bi bi-star-fill me-1"></i>Write a Review
+                        </a>
+                    {% else %}
+                        <p class="small text-muted mb-0">
+                            The customer has not submitted a review yet.
+                        </p>
+                    {% endif %}
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>

@@ -315,6 +315,71 @@
             {% endif %}
         </div>
 
+        <!-- Reviews & Feedback Section -->
+        <div class="dashboard-card mt-4" id="my-reviews">
+            <div class="mb-3">
+                <h2 class="dashboard-card-title mb-1">
+                    <i class="bi bi-star-fill text-warning me-2"></i>Reviews &amp; Feedback
+                </h2>
+                <p class="text-muted small mb-0">
+                    Rate completed projects and edit your submitted reviews anytime.
+                </p>
+            </div>
+
+            {% if projects_to_review %}
+            <div class="mb-4">
+                <h3 class="small fw-bold text-uppercase text-muted mb-2">Ready for Your Review</h3>
+                <div class="row row-cols-1 row-cols-md-2 g-3">
+                    {% for project in projects_to_review %}
+                    <div class="col">
+                        <div class="mini-info-card h-100 d-flex flex-column justify-content-between gap-2">
+                            <div>
+                                <div class="fw-bold text-dark">{{ project.title }}</div>
+                                <div class="small text-muted">Worker: {{ project.worker_profile.full_name }}</div>
+                            </div>
+                            <a href="{% url 'services:review_create' project.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm align-self-start">
+                                <i class="bi bi-star-fill me-1"></i>Write a Review
+                            </a>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if submitted_reviews %}
+            <h3 class="small fw-bold text-uppercase text-muted mb-2">Your Submitted Reviews</h3>
+            <div class="d-flex flex-column gap-3">
+                {% for rev in submitted_reviews %}
+                <article class="review-item-card">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="fw-bold text-dark">{{ rev.worker_profile.full_name }}</span>
+                            <span class="star-display small" aria-label="{{ rev.rating }} out of 5 stars">
+                                {% for _ in rev.filled_stars %}<i class="bi bi-star-fill text-warning"></i>{% endfor %}{% for _ in rev.empty_stars %}<i class="bi bi-star text-muted"></i>{% endfor %}
+                            </span>
+                            <span class="small fw-semibold text-dark">{{ rev.rating }}/5</span>
+                        </div>
+                        <a href="{% url 'services:review_edit' rev.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                            Edit Review
+                        </a>
+                    </div>
+                    <p class="small text-muted mb-1">{{ rev.comment|linebreaksbr }}</p>
+                    <div class="small text-muted">
+                        Project: <a href="{% url 'services:project_detail' rev.project.pk %}" class="fw-medium text-decoration-none">{{ rev.project.title }}</a>
+                        &bull; {{ rev.created_at|date:"M d, Y" }}
+                        {% if rev.is_edited %}(edited){% endif %}
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% elif not projects_to_review %}
+            <p class="small text-muted mb-0">
+                No reviews yet. Once a project is completed, you can leave a 1–5 star review here.
+            </p>
+            {% endif %}
+        </div>
+
         {% if accepted_quotations %}
         <!-- Accepted Quotations & Selected Worker Details -->
         <div class="dashboard-card mt-4" id="accepted-quotations">

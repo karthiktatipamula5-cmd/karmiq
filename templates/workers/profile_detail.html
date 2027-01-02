@@ -69,6 +69,13 @@
                             year{{ worker_profile.years_of_experience|pluralize }} experience
                         </span>
                         {% endif %}
+
+                        {% if rating_summary.count %}
+                        <a href="#reviews" class="text-decoration-none fw-semibold text-dark">
+                            <i class="bi bi-star-fill text-warning me-1"></i>{{ rating_summary.average|floatformat:"1" }}
+                            <span class="text-muted fw-normal">({{ rating_summary.count }} review{{ rating_summary.count|pluralize }})</span>
+                        </a>
+                        {% endif %}
                     </div>
                 </div>
 
@@ -356,6 +363,64 @@
                         <i class="bi bi-plus-lg me-1"></i>Add Your First Project
                     </a>
                 {% endif %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Reviews & Ratings Section -->
+        <div class="dashboard-card mt-4" id="reviews">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-star-fill text-warning me-2"></i>Reviews &amp; Ratings
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        Verified feedback from customers who completed projects with {{ worker_profile.full_name }}.
+                    </p>
+                </div>
+                {% if rating_summary.count %}
+                <div class="rating-summary-pill flex-shrink-0">
+                    <span class="rating-summary-score">{{ rating_summary.average|floatformat:"1" }}</span>
+                    <div>
+                        <div class="star-display small" aria-hidden="true">
+                            <i class="bi bi-star-fill text-warning"></i>
+                        </div>
+                        <div class="small text-muted">{{ rating_summary.count }} review{{ rating_summary.count|pluralize }}</div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if reviews %}
+            <div class="d-flex flex-column gap-3">
+                {% for rev in reviews %}
+                <article class="review-item-card">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="fw-bold text-dark">{{ rev.customer.profile.full_name|default:rev.customer.email }}</span>
+                            <span class="star-display small" aria-label="{{ rev.rating }} out of 5 stars">
+                                {% for _ in rev.filled_stars %}<i class="bi bi-star-fill text-warning"></i>{% endfor %}{% for _ in rev.empty_stars %}<i class="bi bi-star text-muted"></i>{% endfor %}
+                            </span>
+                            <span class="small fw-semibold text-dark">{{ rev.rating }}/5</span>
+                        </div>
+                        <span class="small text-muted">
+                            {{ rev.created_at|date:"M d, Y" }}
+                            {% if rev.is_edited %}(edited){% endif %}
+                        </span>
+                    </div>
+                    <p class="small text-muted mb-1">{{ rev.comment|linebreaksbr }}</p>
+                    <div class="small text-muted">
+                        <i class="bi bi-kanban me-1"></i>Project: <span class="fw-medium text-dark">{{ rev.project.title }}</span>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="portfolio-empty-state text-center">
+                <div class="icon-chip accent-amber mx-auto mb-2">
+                    <i class="bi bi-star"></i>
+                </div>
+                <p class="text-muted small mb-0">No reviews yet.</p>
             </div>
             {% endif %}
         </div>

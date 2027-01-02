@@ -227,6 +227,63 @@
             {% endif %}
         </div>
 
+        <!-- My Reviews Section -->
+        <div class="dashboard-card mt-4" id="my-reviews">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-star-fill text-warning me-2"></i>My Reviews
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        Ratings and feedback from customers after completed projects.
+                    </p>
+                </div>
+                <div class="d-flex gap-3">
+                    <div class="rating-summary-pill">
+                        <span class="rating-summary-score">
+                            {% if rating_summary.average %}{{ rating_summary.average|floatformat:"1" }}{% else %}—{% endif %}
+                        </span>
+                        <div class="small text-muted">
+                            Average Rating
+                            <div class="fw-semibold text-dark">{{ rating_summary.count }} review{{ rating_summary.count|pluralize }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {% if recent_reviews %}
+            <div class="d-flex flex-column gap-3">
+                {% for rev in recent_reviews %}
+                <article class="review-item-card">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="fw-bold text-dark">{{ rev.customer.profile.full_name|default:rev.customer.email }}</span>
+                            <span class="star-display small" aria-label="{{ rev.rating }} out of 5 stars">
+                                {% for _ in rev.filled_stars %}<i class="bi bi-star-fill text-warning"></i>{% endfor %}{% for _ in rev.empty_stars %}<i class="bi bi-star text-muted"></i>{% endfor %}
+                            </span>
+                            <span class="small fw-semibold text-dark">{{ rev.rating }}/5</span>
+                        </div>
+                        <span class="small text-muted">{{ rev.created_at|date:"M d, Y" }}</span>
+                    </div>
+                    <p class="small text-muted mb-1">{{ rev.comment|linebreaksbr }}</p>
+                    <div class="small text-muted">
+                        Project: <a href="{% url 'services:project_detail' rev.project.pk %}" class="fw-medium text-decoration-none">{{ rev.project.title }}</a>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="portfolio-empty-state text-center">
+                <div class="icon-chip accent-amber mx-auto mb-2">
+                    <i class="bi bi-star"></i>
+                </div>
+                <p class="text-muted small mb-0">
+                    No customer reviews yet. Complete a project to earn your first rating!
+                </p>
+            </div>
+            {% endif %}
+        </div>
+
         <!-- My Portfolio Section -->
         <div class="dashboard-card mt-4" id="my-portfolio">
             <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">

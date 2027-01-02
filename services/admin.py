@@ -5,6 +5,7 @@ from .models import (
     ProjectUpdate,
     ProjectUpdateImage,
     Quotation,
+    Review,
     ServiceRequest,
     ServiceRequestImage,
 )
@@ -85,3 +86,11 @@ class ProjectUpdateAdmin(admin.ModelAdmin):
     list_filter = ('status_at_update', 'update_date')
     search_fields = ('project__title', 'work_completed', 'current_work_description')
     inlines = [ProjectUpdateImageInline]
+
+
+@admin.register(Review)
+class ReviewAdmin(admin.ModelAdmin):
+    list_display = ('project', 'worker_profile', 'customer', 'rating', 'created_at', 'updated_at')
+    list_filter = ('rating', 'created_at')
+    search_fields = ('project__title', 'comment', 'worker_profile__user__profile__full_name', 'customer__email')
+    readonly_fields = ('created_at', 'updated_at')

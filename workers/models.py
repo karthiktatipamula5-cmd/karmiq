@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.validators import MaxValueValidator
 from django.db import models
+from django.db.models import Avg, Count
 
 
 class WorkerProfile(models.Model):
@@ -136,6 +137,24 @@ class WorkerProfile(models.Model):
     @property
     def missing_fields(self):
         return self.completion_details['missing']
+
+    @property
+    def rating_summary(self):
+        """Compute real average rating and review count from the database."""
+        stats = self.reviews.aggregate(average=Avg('rating'), count=Count('id'))
+        avg = stats['average']
+        return {
+            'average': round(float(avg), 1) if avg is not None else None,
+            'count': stats['count'],
+        }
+
+    @property
+    def average_rating(self):
+        return self.rating_summary['average']
+
+    @property
+    def total_reviews(self):
+        return self.rating_summary['count']
 
     def __str__(self):
         profession_label = self.get_profession_display() if self.profession else 'Worker'

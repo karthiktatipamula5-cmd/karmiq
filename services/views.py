@@ -20,12 +20,14 @@ from .forms import (
     AvailableJobsFilterForm,
     ProjectUpdateForm,
     QuotationForm,
+    ReviewForm,
     ServiceRequestForm,
 )
 from .models import (
     Project,
     ProjectUpdate,
     Quotation,
+    Review,
     ServiceRequest,
     ServiceRequestImage,
 )
@@ -1068,12 +1070,15 @@ def project_detail(request, pk):
             'done': True,
         })
 
+    existing_review = getattr(project, 'review', None)
     context = {
         'project': project,
         'updates': updates,
         'timeline': timeline,
         'is_worker_owner': is_worker_owner,
         'is_customer_owner': is_customer_owner,
+        'existing_review': existing_review,
+        'can_review': is_customer_owner and project.is_completed and existing_review is None,
     }
     return render(request, 'services/project_detail.html', context)
 
@@ -1245,3 +1250,109 @@ def project_confirm_completion(request, pk):
 
     messages.success(request, f'Project "{project.title}" has been marked Completed.')
     return redirect('services:project_detail', pk=project.pk)
+
+
+# ==========================================================================
+# Reviews & Ratings Views
+# ==========================================================================
+
+def review_create(request, project_pk):
+    """Allow ONLY the owning customer to review their Completed project (once)."""
+    project = get_object_or_404(
+        Project.objects.select_related(
+            'worker_profile',
+            'worker_profile__user',
+            'worker_profile__user__profile',
+            'customer',
+        ),
+        pk=project_pk,
+    )
+    denied = _check_project_customer(request, project)
+    if denied is not None:
+        return denied
+
+    if not project.is_completed:
+        messages.warning(request, 'You can only review a project after it is marked Completed.')
+        return redirect('services:project_detail', pk=project.pk)
+
+    existing_review = Review.objects.filter(project=project).first()
+    if existing_review is not None:
+        messages.info(request, 'You have already reviewed this project. You can edit your review below.')
+        return redirect('services:review_edit', pk=existing_review.pk)
+
+    if request.method == 'POST':
+        form = ReviewForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    review = form.save(commit=False)
+                    review.project = project
+                    review.customer = request.user
+                    review.worker = project.worker
+                    review.worker_profile = project.worker_profile
+                    review.save()
+
+                    Notification.objects.create(
+                        recipient=project.worker,
+                        title='New Review Received',
+                        message=(
+                            f'You received a {review.rating}-star review for "{project.title}".'
+                        ),
+                        link=f"{reverse('accounts:worker_dashboard')}#my-reviews",
+                        notification_type=Notification.Type.SUCCESS,
+                    )
+            except IntegrityError:
+                messages.info(request, 'A review has already been submitted for this project.')
+                return redirect('services:project_detail', pk=project.pk)
+
+            messages.success(request, 'Thank you! Your review has been submitted.')
+            return redirect('services:project_detail', pk=project.pk)
+    else:
+        form = ReviewForm()
+
+    context = {
+        'form': form,
+        'project': project,
+        'is_edit': False,
+    }
+    return render(request, 'services/review_form.html', context)
+
+
+def review_edit(request, pk):
+    """Allow ONLY the owning customer to edit their submitted review."""
+    review = get_object_or_404(
+        Review.objects.select_related(
+            'project',
+            'worker_profile',
+            'worker_profile__user',
+            'worker_profile__user__profile',
+        ),
+        pk=pk,
+    )
+    denied = _check_project_customer(request, review.project)
+    if denied is not None:
+        return denied
+
+    if review.customer_id != request.user.id:
+        return _forbidden_response(
+            request,
+            'You can only edit your own reviews.',
+            required_role_label='Review Author',
+        )
+
+    if request.method == 'POST':
+        form = ReviewForm(request.POST, instance=review)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Your review has been updated.')
+            return redirect('services:project_detail', pk=review.project.pk)
+    else:
+        form = ReviewForm(instance=review)
+
+    context = {
+        'form': form,
+        'review': review,
+        'project': review.project,
+        'is_edit': True,
+    }
+    return render(request, 'services/review_form.html', context)

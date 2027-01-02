@@ -13,6 +13,7 @@ from .models import (
     ProjectUpdate,
     ProjectUpdateImage,
     Quotation,
+    Review,
     ServiceRequest,
     ServiceRequestImage,
 )
@@ -470,3 +471,49 @@ class ProjectUpdateForm(forms.ModelForm):
                     'updated_at',
                 ])
         return update_obj
+
+
+class ReviewForm(forms.ModelForm):
+    """Server-validated 1–5 star rating and short review form."""
+
+    rating = forms.TypedChoiceField(
+        label='Star Rating',
+        coerce=int,
+        choices=[
+            (5, '5 Stars — Excellent'),
+            (4, '4 Stars — Very Good'),
+            (3, '3 Stars — Good'),
+            (2, '2 Stars — Fair'),
+            (1, '1 Star — Needs Improvement'),
+        ],
+        error_messages={
+            'required': 'Please select a star rating between 1 and 5.',
+            'invalid_choice': 'Rating must be between 1 and 5 stars.',
+        },
+    )
+
+    class Meta:
+        model = Review
+        fields = ['rating', 'comment']
+        labels = {
+            'comment': 'Your Review',
+        }
+        widgets = {
+            'comment': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 4,
+                'placeholder': 'Share your experience with the worker\'s quality, punctuality, and communication...',
+            }),
+        }
+
+    def clean_rating(self):
+        rating = self.cleaned_data['rating']
+        if not (1 <= rating <= 5):
+            raise ValidationError('Rating must be between 1 and 5 stars.')
+        return rating
+
+    def clean_comment(self):
+        comment = self.cleaned_data['comment'].strip()
+        if len(comment) < 10:
+            raise ValidationError('Please write a short review (at least 10 characters).')
+        return comment

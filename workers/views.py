@@ -340,11 +340,17 @@ def profile_detail(request, pk):
     )
     is_owner = request.user.is_authenticated and request.user.id == worker_profile.user_id
     portfolio_projects = worker_profile.portfolio_projects.prefetch_related('images')
+    reviews = worker_profile.reviews.select_related(
+        'customer', 'customer__profile', 'project'
+    )
+    rating_summary = worker_profile.rating_summary
     context = {
         'worker_profile': worker_profile,
         'is_owner': is_owner,
         'completion': worker_profile.completion_details,
         'portfolio_projects': portfolio_projects,
+        'reviews': reviews,
+        'rating_summary': rating_summary,
     }
     return render(request, 'workers/profile_detail.html', context)
 
