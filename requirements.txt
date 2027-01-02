@@ -1,8 +1,9 @@
 Django==6.1.4
 Pillow==13.0.0
 gunicorn==23.0.0
+whitenoise==6.9.0
 
-# Optional for PostgreSQL production migration (uncomment on Ubuntu if using PostgreSQL):
+# Optional for future PostgreSQL migration (not needed for initial Render Free SQLite demo):
 # psycopg[binary]==3.2.6
 
 # Optional for multi-worker Redis cache (login rate limiting):
