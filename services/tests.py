@@ -1343,11 +1343,27 @@ class ReviewAndRatingTests(TestCase):
         self.assertContains(dash_before, 'Ready for Your Review')
         self.assertContains(dash_before, 'Custom Bookshelf Build')
 
+        # My Projects page shows Rate & Review button on unreviewed completed project
+        list_before = self.client.get(reverse('services:project_list'))
+        self.assertContains(list_before, reverse('services:review_create', args=[self.completed_project_1.pk]))
+        self.assertContains(list_before, 'Rate &amp; Review')
+        # Incomplete project does NOT expose a review link
+        self.assertNotContains(list_before, reverse('services:review_create', args=[self.incomplete_project.pk]))
+
+        # Project detail page shows Write a Review button on completed project
+        detail_before = self.client.get(reverse('services:project_detail', args=[self.completed_project_1.pk]))
+        self.assertContains(detail_before, reverse('services:review_create', args=[self.completed_project_1.pk]))
+
         res1 = self.client.post(
             reverse('services:review_create', args=[self.completed_project_1.pk]),
             {'rating': '5', 'comment': 'Excellent craftsmanship and delivered right on time!'},
         )
         self.assertRedirects(res1, reverse('services:project_detail', args=[self.completed_project_1.pk]))
+        # After submitting, My Projects switches button to Edit Review
+        rev1 = Review.objects.get(project=self.completed_project_1)
+        list_after = self.client.get(reverse('services:project_list'))
+        self.assertContains(list_after, reverse('services:review_edit', args=[rev1.pk]))
+        self.assertNotContains(list_after, reverse('services:review_create', args=[self.completed_project_1.pk]))
         self.assertEqual(self.worker.worker_profile.average_rating, 5.0)
         self.assertEqual(self.worker.worker_profile.total_reviews, 1)
         self.assertTrue(

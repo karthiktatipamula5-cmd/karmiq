@@ -126,6 +126,16 @@
                             <a href="{% url 'services:project_add_update' project.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
                                 Update Progress
                             </a>
+                        {% elif not is_worker and project.is_completed %}
+                            {% if project.review %}
+                                <a href="{% url 'services:review_edit' project.review.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                    <i class="bi bi-pencil-square me-1"></i>Edit Review
+                                </a>
+                            {% else %}
+                                <a href="{% url 'services:review_create' project.pk %}" class="btn btn-warning btn-sm karmiq-subtle-btn text-dark">
+                                    <i class="bi bi-star-fill me-1"></i>Rate &amp; Review
+                                </a>
+                            {% endif %}
                         {% endif %}
                     </div>
                 </article>

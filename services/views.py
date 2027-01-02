@@ -1152,6 +1152,7 @@ def project_list(request):
         'worker_profile__user__profile',
         'service_request',
         'accepted_quotation',
+        'review',
     )
 
     status_filter = request.GET.get('status', '').strip()
@@ -1258,7 +1259,7 @@ def project_detail(request, pk):
             'done': True,
         })
 
-    existing_review = getattr(project, 'review', None)
+    existing_review = Review.objects.filter(project=project).first()
     context = {
         'project': project,
         'updates': updates,
