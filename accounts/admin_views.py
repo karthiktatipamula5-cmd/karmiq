@@ -6,8 +6,11 @@ displayed or passed to templates. All administrative mutations record an
 AdminActivityLog entry with administrator, action, target, reason, and time.
 """
 
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -21,6 +24,21 @@ from .decorators import admin_required
 from .models import AdminActivityLog, UserProfile
 
 User = get_user_model()
+ADMIN_PAGE_SIZE = 10
+
+
+def _paginate_admin_items(request, items, per_page=ADMIN_PAGE_SIZE):
+    """Paginate a queryset/list with Django Paginator and preserve active filters."""
+    paginator = Paginator(items, per_page)
+    page_obj = paginator.get_page(request.GET.get('page'))
+    params = request.GET.copy()
+    params.pop('page', None)
+    page_numbers = (
+        list(paginator.get_elided_page_range(number=page_obj.number, on_each_side=1, on_ends=1))
+        if paginator.num_pages > 1
+        else []
+    )
+    return page_obj, page_numbers, urlencode(params)
 
 UNRESOLVED_REQUEST_STATUSES = (
     ServiceRequest.Status.OPEN,
@@ -152,8 +170,10 @@ def admin_users(request):
     else:
         state = ''
 
+    page_obj, page_numbers, filter_query_string = _paginate_admin_items(request, users_qs)
+
     user_rows = []
-    for u in users_qs:
+    for u in page_obj:
         profile = getattr(u, 'profile', None)
         wp = getattr(u, 'worker_profile', None)
         if u.is_superuser:
@@ -180,6 +200,9 @@ def admin_users(request):
     context = {
         'active_nav': 'users',
         'user_rows': user_rows,
+        'page_obj': page_obj,
+        'page_numbers': page_numbers,
+        'filter_query_string': filter_query_string,
         'query': query,
         'selected_role': role,
         'selected_state': state,
@@ -269,9 +292,14 @@ def admin_workers(request):
             'portfolio_count': wp.portfolio_count,
         })
 
+    page_obj, page_numbers, filter_query_string = _paginate_admin_items(request, rows)
+
     context = {
         'active_nav': 'workers',
-        'worker_rows': rows,
+        'worker_rows': page_obj,
+        'page_obj': page_obj,
+        'page_numbers': page_numbers,
+        'filter_query_string': filter_query_string,
         'profession_choices': WorkerProfile.Profession.choices,
         'selected_profession': profession,
         'selected_filter': filter_mode,
@@ -356,9 +384,14 @@ def admin_requests(request):
         if status in PERMITTED_ADMIN_REQUEST_STATUSES
     ]
 
+    page_obj, page_numbers, filter_query_string = _paginate_admin_items(request, qs)
+
     context = {
         'active_nav': 'requests',
-        'service_requests': qs,
+        'service_requests': page_obj,
+        'page_obj': page_obj,
+        'page_numbers': page_numbers,
+        'filter_query_string': filter_query_string,
         'status_choices': ServiceRequest.Status.choices,
         'category_choices': WorkerProfile.Profession.choices,
         'permitted_choices': permitted_choices,
@@ -429,9 +462,14 @@ def admin_reviews(request):
     else:
         filter_mode = 'all'
 
+    page_obj, page_numbers, filter_query_string = _paginate_admin_items(request, qs)
+
     context = {
         'active_nav': 'reviews',
-        'reviews': qs,
+        'reviews': page_obj,
+        'page_obj': page_obj,
+        'page_numbers': page_numbers,
+        'filter_query_string': filter_query_string,
         'selected_filter': filter_mode,
     }
     return render(request, 'accounts/admin_reviews.html', context)

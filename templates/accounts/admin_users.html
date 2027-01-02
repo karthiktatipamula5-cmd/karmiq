@@ -42,7 +42,7 @@
 <!-- Users Table -->
 <div class="dashboard-card">
     <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="dashboard-card-title mb-0">Accounts ({{ user_rows|length }})</h2>
+        <h2 class="dashboard-card-title mb-0">Accounts ({{ page_obj.paginator.count }})</h2>
         <span class="small text-muted"><i class="bi bi-lock me-1"></i>Passwords hidden</span>
     </div>
     {% if user_rows %}
@@ -109,6 +109,7 @@
             </tbody>
         </table>
     </div>
+    {% include "accounts/admin/_pagination.html" %}
     {% else %}
         <p class="small text-muted mb-0">No users matched your search filters.</p>
     {% endif %}

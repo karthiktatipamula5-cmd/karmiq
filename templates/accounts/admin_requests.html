@@ -44,7 +44,7 @@
 
 <!-- Requests Table -->
 <div class="dashboard-card">
-    <h2 class="dashboard-card-title mb-3">Service Requests ({{ service_requests|length }})</h2>
+    <h2 class="dashboard-card-title mb-3">Service Requests ({{ page_obj.paginator.count }})</h2>
     {% if service_requests %}
     <div class="table-responsive">
         <table class="table table-hover align-middle small mb-0">
@@ -88,6 +88,7 @@
             </tbody>
         </table>
     </div>
+    {% include "accounts/admin/_pagination.html" %}
     {% else %}
         <p class="small text-muted mb-0">No service requests matched these filters.</p>
     {% endif %}

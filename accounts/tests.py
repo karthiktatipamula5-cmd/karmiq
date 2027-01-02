@@ -1222,3 +1222,140 @@ class EmailVerificationTests(TestCase):
         user.profile.refresh_from_db()
         self.assertFalse(user.profile.email_verified)
         self.assertEqual(len(mail.outbox), 1)
+
+
+class AdminPaginationTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from services.models import Project, Quotation, Review, ServiceRequest
+        from workers.models import WorkerProfile
+
+        self.future_date = timezone.localdate() + timedelta(days=5)
+        self.admin_user = User.objects.create_user(
+            username='pag.admin@example.com',
+            email='pag.admin@example.com',
+            password='StrongAdminPass!9',
+            is_staff=True,
+        )
+        self.customers = []
+        for i in range(13):
+            u = User.objects.create_user(
+                username=f'cust{i}@example.com',
+                email=f'cust{i}@example.com',
+                password='SafePassword!9',
+            )
+            UserProfile.objects.create(
+                user=u,
+                full_name=f'Customer {i:02d}',
+                phone_number='9876543210',
+                account_type=UserProfile.AccountType.CUSTOMER,
+            )
+            self.customers.append(u)
+
+        self.workers = []
+        for i in range(12):
+            u = User.objects.create_user(
+                username=f'work{i}@example.com',
+                email=f'work{i}@example.com',
+                password='SafePassword!9',
+            )
+            UserProfile.objects.create(
+                user=u,
+                full_name=f'Worker {i:02d}',
+                phone_number='9123456789',
+                account_type=UserProfile.AccountType.WORKER,
+            )
+            WorkerProfile.objects.create(
+                user=u,
+                profession=WorkerProfile.Profession.PLUMBER,
+            )
+            self.workers.append(u)
+
+        for i in range(13):
+            sr = ServiceRequest.objects.create(
+                customer=self.customers[i],
+                title=f'Plumbing Job {i:02d}',
+                profession_required=WorkerProfile.Profession.PLUMBER,
+                description='Fix leaking bathroom pipe.',
+                city='Hyderabad',
+                locality='Madhapur',
+                full_address=f'Flat {i}',
+                preferred_completion_date=self.future_date,
+                status=ServiceRequest.Status.OPEN,
+            )
+            if i < 12:
+                q = Quotation.objects.create(
+                    service_request=sr,
+                    worker=self.workers[i],
+                    worker_profile=self.workers[i].worker_profile,
+                    estimated_total_price='1500.00',
+                    expected_completion_days=1,
+                    proposal='Fast plumbing fix.',
+                    status=Quotation.Status.ACCEPTED,
+                )
+                proj = Project.objects.create(
+                    customer=self.customers[i],
+                    worker=self.workers[i],
+                    worker_profile=self.workers[i].worker_profile,
+                    service_request=sr,
+                    accepted_quotation=q,
+                    title=sr.title,
+                    status=Project.Status.COMPLETED,
+                    progress_percentage=100,
+                    customer_confirmed=True,
+                    expected_completion_date=self.future_date,
+                )
+                Review.objects.create(
+                    project=proj,
+                    customer=self.customers[i],
+                    worker=self.workers[i],
+                    worker_profile=self.workers[i].worker_profile,
+                    rating=5,
+                    comment=f'Great work on job {i:02d}!',
+                )
+
+    def test_all_four_admin_lists_paginate_at_10_and_preserve_filters(self):
+        self.client.force_login(self.admin_user)
+
+        # 1. Customers list (13 filtered -> 10 on page 1, 3 on page 2)
+        u_p1 = self.client.get(reverse('accounts:admin_users'), {'role': 'customer', 'q': 'Customer'})
+        self.assertEqual(len(u_p1.context['user_rows']), 10)
+        self.assertEqual(u_p1.context['page_obj'].paginator.count, 13)
+        self.assertContains(u_p1, 'role=customer')
+        self.assertContains(u_p1, 'page=2')
+        u_p2 = self.client.get(reverse('accounts:admin_users'), {'role': 'customer', 'q': 'Customer', 'page': '2'})
+        self.assertEqual(len(u_p2.context['user_rows']), 3)
+
+        # 2. Workers list (12 plumbers -> 10 on page 1, 2 on page 2)
+        w_p1 = self.client.get(reverse('accounts:admin_workers'), {'profession': 'plumber'})
+        self.assertEqual(len(w_p1.context['worker_rows']), 10)
+        self.assertContains(w_p1, 'profession=plumber')
+        w_p2 = self.client.get(reverse('accounts:admin_workers'), {'profession': 'plumber', 'page': '2'})
+        self.assertEqual(len(w_p2.context['worker_rows']), 2)
+
+        # 3. Service requests list (13 unresolved -> 10 on page 1, 3 on page 2)
+        r_p1 = self.client.get(reverse('accounts:admin_requests'), {'category': 'plumber', 'unresolved': '1'})
+        self.assertEqual(len(r_p1.context['service_requests']), 10)
+        self.assertContains(r_p1, 'category=plumber')
+        self.assertContains(r_p1, 'unresolved=1')
+        r_p2 = self.client.get(reverse('accounts:admin_requests'), {'category': 'plumber', 'unresolved': '1', 'page': '2'})
+        self.assertEqual(len(r_p2.context['service_requests']), 3)
+
+        # 4. Reviews list (12 visible -> 10 on page 1, 2 on page 2)
+        rev_p1 = self.client.get(reverse('accounts:admin_reviews'), {'filter': 'visible'})
+        self.assertEqual(len(rev_p1.context['reviews']), 10)
+        self.assertContains(rev_p1, 'filter=visible')
+        rev_p2 = self.client.get(reverse('accounts:admin_reviews'), {'filter': 'visible', 'page': '2'})
+        self.assertEqual(len(rev_p2.context['reviews']), 2)
+
+        # Empty result message still works cleanly
+        empty = self.client.get(reverse('accounts:admin_reviews'), {'filter': 'hidden'})
+        self.assertContains(empty, 'No reviews matched this filter.')
+
+    def test_pagination_pages_remain_admin_only(self):
+        self.client.force_login(self.customers[0])
+        self.assertEqual(self.client.get(reverse('accounts:admin_users'), {'page': '2'}).status_code, 403)
+        self.assertEqual(self.client.get(reverse('accounts:admin_workers'), {'page': '2'}).status_code, 403)
+        self.assertEqual(self.client.get(reverse('accounts:admin_requests'), {'page': '2'}).status_code, 403)
+        self.assertEqual(self.client.get(reverse('accounts:admin_reviews'), {'page': '2'}).status_code, 403)
