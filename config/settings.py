@@ -204,20 +204,59 @@ if HTTPS_ENABLED:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
-# Email & Password Reset
+# Email & Password Reset (Django 6.1 MAILERS format)
 PASSWORD_RESET_TIMEOUT = 60 * 60  # Reset links expire after 1 hour
-DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'KARMIQ <noreply@karmiq.local>')
 
-MAILERS = {
-    'default': {
-        'BACKEND': os.environ.get(
-            'DJANGO_EMAIL_BACKEND',
-            'django.core.mail.backends.console.EmailBackend',
-        ),
-        'HOST': os.environ.get('DJANGO_EMAIL_HOST', ''),
-        'PORT': int(os.environ.get('DJANGO_EMAIL_PORT', '587')),
-        'USE_TLS': _env_bool('DJANGO_EMAIL_USE_TLS', default=True),
-        'USERNAME': os.environ.get('DJANGO_EMAIL_USER', ''),
-        'PASSWORD': os.environ.get('DJANGO_EMAIL_PASSWORD', ''),
-    },
-}
+_email_host_user = (
+    os.environ.get('EMAIL_HOST_USER') or os.environ.get('DJANGO_EMAIL_USER') or ''
+).strip()
+_email_host_password = (
+    os.environ.get('EMAIL_HOST_PASSWORD') or os.environ.get('DJANGO_EMAIL_PASSWORD') or ''
+).strip()
+_email_host = (
+    os.environ.get('EMAIL_HOST') or os.environ.get('DJANGO_EMAIL_HOST') or 'smtp.gmail.com'
+).strip()
+_email_port = int(os.environ.get('EMAIL_PORT') or os.environ.get('DJANGO_EMAIL_PORT') or '587')
+_email_use_tls = (
+    os.environ.get('EMAIL_USE_TLS', os.environ.get('DJANGO_EMAIL_USE_TLS', 'True'))
+    .strip()
+    .lower()
+    in {'1', 'true', 'yes', 'on'}
+)
+
+_explicit_email_backend = (
+    os.environ.get('EMAIL_BACKEND') or os.environ.get('DJANGO_EMAIL_BACKEND') or ''
+).strip()
+if _explicit_email_backend:
+    _email_backend = _explicit_email_backend
+elif _email_host_user and _email_host_password:
+    _email_backend = 'django.core.mail.backends.smtp.EmailBackend'
+else:
+    _email_backend = 'django.core.mail.backends.console.EmailBackend'
+
+DEFAULT_FROM_EMAIL = (
+    os.environ.get('DEFAULT_FROM_EMAIL')
+    or os.environ.get('DJANGO_DEFAULT_FROM_EMAIL')
+    or (_email_host_user if (_email_backend.endswith('smtp.EmailBackend') and _email_host_user) else 'KARMIQ <noreply@karmiq.local>')
+).strip()
+
+if _email_backend == 'django.core.mail.backends.smtp.EmailBackend':
+    MAILERS = {
+        'default': {
+            'BACKEND': _email_backend,
+            'OPTIONS': {
+                'host': _email_host,
+                'port': _email_port,
+                'use_tls': _email_use_tls,
+                'username': _email_host_user,
+                'password': _email_host_password,
+                'timeout': 10,
+            },
+        },
+    }
+else:
+    MAILERS = {
+        'default': {
+            'BACKEND': _email_backend,
+        },
+    }
