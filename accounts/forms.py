@@ -207,3 +207,145 @@ class LoginForm(forms.Form):
 
     def get_user(self):
         return self.user_cache
+
+
+class CustomerProfileForm(forms.Form):
+    """Server-side validated form allowing a customer to edit their own profile."""
+
+    full_name = forms.CharField(
+        label='Full Name',
+        max_length=150,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Enter your full name',
+            'autocomplete': 'name',
+        }),
+    )
+    email = forms.EmailField(
+        label='Email Address',
+        max_length=254,
+        widget=forms.EmailInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'you@example.com',
+            'autocomplete': 'email',
+        }),
+    )
+    phone_number = forms.CharField(
+        label='Phone Number',
+        max_length=20,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': '+91 98765 43210',
+            'autocomplete': 'tel',
+        }),
+    )
+    city = forms.CharField(
+        label='City',
+        max_length=100,
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'e.g., Hyderabad',
+            'autocomplete': 'address-level2',
+        }),
+    )
+    area_locality = forms.CharField(
+        label='Area / Locality',
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'e.g., Banjara Hills',
+        }),
+    )
+    address = forms.CharField(
+        label='Address',
+        max_length=500,
+        required=False,
+        widget=forms.Textarea(attrs={
+            'class': 'form-control',
+            'rows': 3,
+            'placeholder': 'House/Flat no., street, landmark...',
+            'autocomplete': 'street-address',
+        }),
+    )
+
+    def __init__(self, *args, user=None, profile=None, **kwargs):
+        self.user = user
+        self.profile = profile
+        if not kwargs.get('data') and not args and user is not None and profile is not None:
+            kwargs.setdefault('initial', {
+                'full_name': profile.full_name,
+                'email': user.email,
+                'phone_number': profile.phone_number,
+                'city': profile.city,
+                'area_locality': profile.area_locality,
+                'address': profile.address,
+            })
+        super().__init__(*args, **kwargs)
+
+    def clean_full_name(self):
+        full_name = ' '.join(self.cleaned_data['full_name'].split())
+        if len(full_name) < 2:
+            raise ValidationError('Please enter your full name (at least 2 characters).')
+        return full_name
+
+    def clean_email(self):
+        email = self.cleaned_data['email'].strip().lower()
+        existing_email = User.objects.filter(email__iexact=email)
+        existing_username = User.objects.filter(username__iexact=email)
+        if self.user is not None:
+            existing_email = existing_email.exclude(pk=self.user.pk)
+            existing_username = existing_username.exclude(pk=self.user.pk)
+        if existing_email.exists() or existing_username.exists():
+            raise ValidationError('An account with this email address already exists.')
+        return email
+
+    def clean_phone_number(self):
+        phone = self.cleaned_data['phone_number'].strip()
+        if not PHONE_ALLOWED_RE.match(phone):
+            raise ValidationError('Phone number can only contain digits, spaces, +, -, and parentheses.')
+        digits_only = re.sub(r'\D', '', phone)
+        if not (7 <= len(digits_only) <= 15):
+            raise ValidationError('Please enter a valid phone number (7 to 15 digits).')
+        return phone
+
+    def clean_city(self):
+        return ' '.join((self.cleaned_data.get('city') or '').split())
+
+    def clean_area_locality(self):
+        return ' '.join((self.cleaned_data.get('area_locality') or '').split())
+
+    def clean_address(self):
+        return (self.cleaned_data.get('address') or '').strip()
+
+    def save(self):
+        """Update User and UserProfile atomically (never changes account_type)."""
+        cleaned = self.cleaned_data
+        full_name = cleaned['full_name']
+        email = cleaned['email']
+        name_parts = full_name.split(' ', 1)
+        first_name = name_parts[0][:150]
+        last_name = name_parts[1][:150] if len(name_parts) > 1 else ''
+
+        with transaction.atomic():
+            self.user.username = email
+            self.user.email = email
+            self.user.first_name = first_name
+            self.user.last_name = last_name
+            self.user.save(update_fields=['username', 'email', 'first_name', 'last_name'])
+
+            self.profile.full_name = full_name
+            self.profile.phone_number = cleaned['phone_number']
+            self.profile.city = cleaned['city']
+            self.profile.area_locality = cleaned['area_locality']
+            self.profile.address = cleaned['address']
+            self.profile.save(update_fields=[
+                'full_name',
+                'phone_number',
+                'city',
+                'area_locality',
+                'address',
+                'updated_at',
+            ])
+        return self.profile

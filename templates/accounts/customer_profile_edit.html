@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Profile — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <!-- Breadcrumb -->
+                <nav aria-label="breadcrumb" class="mb-3">
+                    <ol class="breadcrumb small mb-0">
+                        <li class="breadcrumb-item"><a href="{% url 'services:home' %}" class="text-decoration-none">Home</a></li>
+                        <li class="breadcrumb-item"><a href="{% url 'accounts:customer_dashboard' %}" class="text-decoration-none">Dashboard</a></li>
+                        <li class="breadcrumb-item"><a href="{% url 'accounts:customer_profile' %}" class="text-decoration-none">My Profile</a></li>
+                        <li class="breadcrumb-item active" aria-current="page">Edit Profile</li>
+                    </ol>
+                </nav>
+
+                <div class="dashboard-card">
+                    <div class="mb-4">
+                        <h1 class="dashboard-title fs-4 mb-1">Edit Customer Profile</h1>
+                        <p class="text-muted small mb-0">
+                            Update your contact details and default address. Changes are saved to your KARMIQ account immediately.
+                        </p>
+                    </div>
+
+                    {% if form.non_field_errors %}
+                    <div class="alert alert-danger karmiq-alert small mb-3" role="alert">
+                        {% for error in form.non_field_errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <form method="post" novalidate>
+                        {% csrf_token %}
+
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label for="{{ form.full_name.id_for_label }}" class="form-label fw-semibold small">
+                                    {{ form.full_name.label }} <span class="text-danger">*</span>
+                                </label>
+                                {{ form.full_name }}
+                                {% for error in form.full_name.errors %}
+                                    <div class="invalid-feedback d-block">{{ error }}</div>
+                                {% endfor %}
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="{{ form.phone_number.id_for_label }}" class="form-label fw-semibold small">
+                                    {{ form.phone_number.label }} <span class="text-danger">*</span>
+                                </label>
+                                {{ form.phone_number }}
+                                {% for error in form.phone_number.errors %}
+                                    <div class="invalid-feedback d-block">{{ error }}</div>
+                                {% endfor %}
+                            </div>
+
+                            <div class="col-12">
+                                <label for="{{ form.email.id_for_label }}" class="form-label fw-semibold small">
+                                    {{ form.email.label }} <span class="text-danger">*</span>
+                                </label>
+                                {{ form.email }}
+                                {% for error in form.email.errors %}
+                                    <div class="invalid-feedback d-block">{{ error }}</div>
+                                {% endfor %}
+                                <div class="form-text small">Used to sign in to your KARMIQ account.</div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="{{ form.city.id_for_label }}" class="form-label fw-semibold small">
+                                    {{ form.city.label }}
+                                </label>
+                                {{ form.city }}
+                                {% for error in form.city.errors %}
+                                    <div class="invalid-feedback d-block">{{ error }}</div>
+                                {% endfor %}
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="{{ form.area_locality.id_for_label }}" class="form-label fw-semibold small">
+                                    {{ form.area_locality.label }}
+                                </label>
+                                {{ form.area_locality }}
+                                {% for error in form.area_locality.errors %}
+                                    <div class="invalid-feedback d-block">{{ error }}</div>
+                                {% endfor %}
+                            </div>
+
+                            <div class="col-12">
+                                <label for="{{ form.address.id_for_label }}" class="form-label fw-semibold small">
+                                    {{ form.address.label }}
+                                </label>
+                                {{ form.address }}
+                                {% for error in form.address.errors %}
+                                    <div class="invalid-feedback d-block">{{ error }}</div>
+                                {% endfor %}
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap justify-content-end gap-2 pt-3 border-top">
+                            <a href="{% url 'accounts:customer_profile' %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                Cancel
+                            </a>
+                            <button type="submit" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                <i class="bi bi-check2-circle me-1"></i>Save Changes
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

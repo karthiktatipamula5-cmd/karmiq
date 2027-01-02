@@ -21,7 +21,7 @@ from .decorators import (
     get_dashboard_url_for_user,
     worker_required,
 )
-from .forms import LoginForm, RegistrationForm
+from .forms import CustomerProfileForm, LoginForm, RegistrationForm
 from .models import Notification, UserProfile
 
 
@@ -230,6 +230,38 @@ def customer_dashboard(request):
         'recent_notifications': request.user.notifications.all()[:3],
     }
     return render(request, 'accounts/customer_dashboard.html', context)
+
+
+@customer_required
+def customer_profile(request):
+    """Display the logged-in customer's own profile page."""
+    profile = request.user.profile
+    context = {
+        'profile': profile,
+        'email': request.user.email,
+    }
+    return render(request, 'accounts/customer_profile.html', context)
+
+
+@customer_required
+def customer_profile_edit(request):
+    """Allow a logged-in customer to edit strictly their own profile."""
+    profile = request.user.profile
+    if request.method == 'POST':
+        form = CustomerProfileForm(request.POST, user=request.user, profile=profile)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Your profile has been updated successfully.')
+            return redirect('accounts:customer_profile')
+        messages.error(request, 'Please correct the errors below and try again.')
+    else:
+        form = CustomerProfileForm(user=request.user, profile=profile)
+
+    context = {
+        'form': form,
+        'profile': profile,
+    }
+    return render(request, 'accounts/customer_profile_edit.html', context)
 
 
 def _is_safe_internal_url(url, request=None):

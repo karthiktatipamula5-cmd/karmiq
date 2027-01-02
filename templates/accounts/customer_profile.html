@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <!-- Breadcrumb -->
+                <nav aria-label="breadcrumb" class="mb-3">
+                    <ol class="breadcrumb small mb-0">
+                        <li class="breadcrumb-item"><a href="{% url 'services:home' %}" class="text-decoration-none">Home</a></li>
+                        <li class="breadcrumb-item"><a href="{% url 'accounts:customer_dashboard' %}" class="text-decoration-none">Dashboard</a></li>
+                        <li class="breadcrumb-item active" aria-current="page">My Profile</li>
+                    </ol>
+                </nav>
+
+                <!-- Profile Card -->
+                <div class="dashboard-card mb-4">
+                    <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 pb-3 mb-4 border-bottom">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">
+                                {{ profile.full_name|slice:":2"|upper }}
+                            </div>
+                            <div>
+                                <h1 class="dashboard-title fs-4 mb-1">{{ profile.full_name }}</h1>
+                                <span class="badge rounded-pill text-bg-primary">{{ profile.get_account_type_display }}</span>
+                            </div>
+                        </div>
+                        <a href="{% url 'accounts:customer_profile_edit' %}" class="btn btn-primary btn-karmiq-primary btn-sm flex-shrink-0">
+                            <i class="bi bi-pencil-square me-1"></i>Edit Profile
+                        </a>
+                    </div>
+
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-person-lines-fill text-primary me-2"></i>Saved Profile Details
+                    </h2>
+
+                    <dl class="mb-0 small">
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Full Name</dt>
+                            <dd class="fw-semibold text-dark mb-0">{{ profile.full_name }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Email Address</dt>
+                            <dd class="fw-medium text-dark mb-0 text-break">{{ email }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Phone Number</dt>
+                            <dd class="fw-medium text-dark mb-0">{{ profile.phone_number }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">City</dt>
+                            <dd class="fw-medium text-dark mb-0">{{ profile.city|default:"Not added yet" }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Area / Locality</dt>
+                            <dd class="fw-medium text-dark mb-0">{{ profile.area_locality|default:"Not added yet" }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Address</dt>
+                            <dd class="fw-medium text-dark mb-0">{{ profile.address|default:"Not added yet"|linebreaksbr }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Member Since</dt>
+                            <dd class="text-dark mb-0">{{ profile.created_at|date:"M d, Y" }}</dd>
+                        </div>
+                        <div class="profile-detail-row border-0 pb-0">
+                            <dt class="text-muted">Last Updated</dt>
+                            <dd class="text-dark mb-0">{{ profile.updated_at|date:"M d, Y, g:i A" }}</dd>
+                        </div>
+                    </dl>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{% url 'accounts:customer_dashboard' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                        <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+                    </a>
+                    <a href="{% url 'services:request_create' %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                        <i class="bi bi-plus-lg me-1"></i>Post a Service Request
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

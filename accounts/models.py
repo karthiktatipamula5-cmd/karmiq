@@ -16,6 +16,9 @@ class UserProfile(models.Model):
     )
     full_name = models.CharField(max_length=150)
     phone_number = models.CharField(max_length=20)
+    city = models.CharField(max_length=100, blank=True, default='')
+    area_locality = models.CharField(max_length=150, blank=True, default='')
+    address = models.TextField(max_length=500, blank=True, default='')
     account_type = models.CharField(
         max_length=20,
         choices=AccountType.choices,

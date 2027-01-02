@@ -11,6 +11,8 @@ urlpatterns = [
     path('dashboard/', views.dashboard_redirect, name='dashboard'),
     path('dashboard/worker/', views.worker_dashboard, name='worker_dashboard'),
     path('dashboard/customer/', views.customer_dashboard, name='customer_dashboard'),
+    path('profile/', views.customer_profile, name='customer_profile'),
+    path('profile/edit/', views.customer_profile_edit, name='customer_profile_edit'),
     # In-app Notifications
     path('notifications/', views.notifications_list, name='notifications'),
     path(

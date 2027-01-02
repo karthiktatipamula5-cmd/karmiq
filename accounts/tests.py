@@ -793,3 +793,152 @@ class SecurityHardeningTests(TestCase):
         self.assertTrue(settings.SESSION_COOKIE_HTTPONLY)
         self.assertEqual(settings.SESSION_COOKIE_SAMESITE, 'Lax')
         self.assertEqual(settings.CSRF_COOKIE_SAMESITE, 'Lax')
+
+
+class CustomerProfileTests(TestCase):
+    def setUp(self):
+        self.customer = User.objects.create_user(
+            username='priya.cp@example.com',
+            email='priya.cp@example.com',
+            password='StrongPassword!9',
+            first_name='Priya',
+            last_name='Nair',
+        )
+        self.customer_profile = UserProfile.objects.create(
+            user=self.customer,
+            full_name='Priya Nair',
+            phone_number='9876543210',
+            account_type=UserProfile.AccountType.CUSTOMER,
+        )
+        self.other_customer = User.objects.create_user(
+            username='arjun.cp@example.com',
+            email='arjun.cp@example.com',
+            password='StrongPassword!9',
+            first_name='Arjun',
+        )
+        self.other_profile = UserProfile.objects.create(
+            user=self.other_customer,
+            full_name='Arjun Menon',
+            phone_number='9000011111',
+            account_type=UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker = User.objects.create_user(
+            username='worker.cp@example.com',
+            email='worker.cp@example.com',
+            password='StrongPassword!9',
+        )
+        UserProfile.objects.create(
+            user=self.worker,
+            full_name='Aarav Worker',
+            phone_number='9123456789',
+            account_type=UserProfile.AccountType.WORKER,
+        )
+
+    def test_customer_can_view_and_edit_own_profile(self):
+        self.client.force_login(self.customer)
+
+        # Dashboard exposes View Profile & Edit Profile links
+        dash = self.client.get(reverse('accounts:customer_dashboard'))
+        self.assertContains(dash, reverse('accounts:customer_profile'))
+        self.assertContains(dash, reverse('accounts:customer_profile_edit'))
+
+        # Profile view shows saved data
+        prof_page = self.client.get(reverse('accounts:customer_profile'))
+        self.assertEqual(prof_page.status_code, 200)
+        self.assertContains(prof_page, 'Priya Nair')
+        self.assertContains(prof_page, 'priya.cp@example.com')
+
+        # Edit form pre-fills current saved info
+        edit_get = self.client.get(reverse('accounts:customer_profile_edit'))
+        self.assertEqual(edit_get.status_code, 200)
+        self.assertEqual(edit_get.context['form'].initial['full_name'], 'Priya Nair')
+        self.assertEqual(edit_get.context['form'].initial['phone_number'], '9876543210')
+
+        # Save valid updates (including city, locality, address, and email)
+        edit_post = self.client.post(
+            reverse('accounts:customer_profile_edit'),
+            {
+                'full_name': 'Priya K. Nair',
+                'email': 'Priya.Updated@Example.com',
+                'phone_number': '+91 98765 00000',
+                'city': 'Hyderabad',
+                'area_locality': 'Banjara Hills',
+                'address': 'Flat 302, Green Residency, Road No. 12',
+            },
+            follow=True,
+        )
+        self.assertRedirects(edit_post, reverse('accounts:customer_profile'))
+        self.assertContains(edit_post, 'Your profile has been updated successfully.')
+        self.assertContains(edit_post, 'Priya K. Nair')
+        self.assertContains(edit_post, 'Hyderabad')
+        self.assertContains(edit_post, 'Flat 302, Green Residency')
+
+        self.customer.refresh_from_db()
+        self.customer_profile.refresh_from_db()
+        self.assertEqual(self.customer.email, 'priya.updated@example.com')
+        self.assertEqual(self.customer.username, 'priya.updated@example.com')
+        self.assertEqual(self.customer.first_name, 'Priya')
+        self.assertEqual(self.customer.last_name, 'K. Nair')
+        self.assertEqual(self.customer_profile.full_name, 'Priya K. Nair')
+        self.assertEqual(self.customer_profile.phone_number, '+91 98765 00000')
+        self.assertEqual(self.customer_profile.city, 'Hyderabad')
+        self.assertEqual(self.customer_profile.area_locality, 'Banjara Hills')
+        self.assertEqual(self.customer_profile.address, 'Flat 302, Green Residency, Road No. 12')
+
+    def test_validation_blocks_duplicate_email_and_invalid_fields(self):
+        self.client.force_login(self.customer)
+        res = self.client.post(
+            reverse('accounts:customer_profile_edit'),
+            {
+                'full_name': 'A',
+                'email': 'ARJUN.CP@example.com',
+                'phone_number': 'invalid-phone',
+                'city': 'Hyderabad',
+                'area_locality': '',
+                'address': '',
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        errors = res.context['form'].errors
+        self.assertIn('full_name', errors)
+        self.assertIn('email', errors)
+        self.assertIn('phone_number', errors)
+        self.assertContains(res, 'Please correct the errors below')
+
+        # Existing DB record untouched
+        self.customer_profile.refresh_from_db()
+        self.assertEqual(self.customer_profile.full_name, 'Priya Nair')
+
+    def test_permissions_and_tampering_protection(self):
+        prof_url = reverse('accounts:customer_profile')
+        edit_url = reverse('accounts:customer_profile_edit')
+
+        # Unauthenticated redirects to login
+        self.assertEqual(self.client.get(prof_url).status_code, 302)
+        self.assertEqual(self.client.get(edit_url).status_code, 302)
+
+        # Workers blocked (403)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(prof_url).status_code, 403)
+        self.assertEqual(self.client.get(edit_url).status_code, 403)
+
+        # Tampering with user_id / account_type cannot edit another customer or escalate role
+        self.client.force_login(self.customer)
+        self.client.post(
+            edit_url,
+            {
+                'user_id': str(self.other_customer.pk),
+                'account_type': 'worker',
+                'full_name': 'Priya Safe',
+                'email': 'priya.cp@example.com',
+                'phone_number': '9876543210',
+                'city': 'Pune',
+                'area_locality': '',
+                'address': '',
+            },
+        )
+        self.other_profile.refresh_from_db()
+        self.customer_profile.refresh_from_db()
+        self.assertEqual(self.other_profile.full_name, 'Arjun Menon')
+        self.assertEqual(self.customer_profile.full_name, 'Priya Safe')
+        self.assertEqual(self.customer_profile.account_type, UserProfile.AccountType.CUSTOMER)
