@@ -2516,3 +2516,171 @@ class MessagingTests(TestCase):
         self.assertContains(w_req, 'Message Customer')
         w_proj = self.client.get(reverse('services:project_detail', args=[self.project.pk]))
         self.assertContains(w_proj, 'Message Customer')
+
+
+class EndToEndMarketplaceWorkflowTests(TestCase):
+    """Single connected smoke test verifying all KARMIQ modules work together."""
+
+    def test_complete_customer_worker_admin_lifecycle(self):
+        from accounts.models import AdminActivityLog, Notification
+        from .models import Conversation, Message, Project, Quotation, Review
+
+        future_date = (timezone.localdate() + timedelta(days=7)).isoformat()
+        today = timezone.localdate().isoformat()
+
+        # 1. Register Customer and Worker
+        self.client.post(reverse('accounts:register'), {
+            'full_name': 'E2E Customer',
+            'email': 'e2e.customer@example.com',
+            'phone_number': '9876543210',
+            'account_type': UserProfile.AccountType.CUSTOMER,
+            'password': 'StrongE2EPassword!9',
+            'confirm_password': 'StrongE2EPassword!9',
+        })
+        self.client.post(reverse('accounts:register'), {
+            'full_name': 'E2E Painter',
+            'email': 'e2e.painter@example.com',
+            'phone_number': '9123456789',
+            'account_type': UserProfile.AccountType.WORKER,
+            'password': 'StrongE2EPassword!9',
+            'confirm_password': 'StrongE2EPassword!9',
+        })
+        customer = User.objects.get(email='e2e.customer@example.com')
+        worker = User.objects.get(email='e2e.painter@example.com')
+        admin_user = User.objects.create_user(
+            username='e2e.admin@example.com',
+            email='e2e.admin@example.com',
+            password='StrongAdminPassword!9',
+            is_staff=True,
+        )
+
+        # 2. Worker logs in and completes core profile fields
+        self.client.force_login(worker)
+        wp = worker.worker_profile
+        self.client.post(reverse('workers:profile_edit', args=[wp.pk]), {
+            'full_name': 'E2E Painter',
+            'email': 'e2e.painter@example.com',
+            'phone_number': '9123456789',
+            'profession': WorkerProfile.Profession.PAINTER,
+            'skills': 'Interior Painting, Primer',
+            'years_of_experience': '5',
+            'city': 'Hyderabad',
+            'area_locality': 'Banjara Hills',
+            'description': 'Experienced interior wall painter.',
+            'languages_known': 'English, Telugu',
+            'availability_status': WorkerProfile.AvailabilityStatus.AVAILABLE,
+        })
+
+        # 3. Customer logs in, checks recommendations, posts a ServiceRequest
+        self.client.force_login(customer)
+        self.client.post(reverse('services:request_create'), {
+            'title': 'Bedroom Wall Repaint',
+            'profession_required': WorkerProfile.Profession.PAINTER,
+            'description': 'Repaint bedroom walls with two coats of emulsion.',
+            'city': 'Hyderabad',
+            'locality': 'Banjara Hills',
+            'full_address': 'Flat 202, Lake View',
+            'estimated_budget': '8000',
+            'preferred_completion_date': future_date,
+        })
+        sr = ServiceRequest.objects.get(title='Bedroom Wall Repaint')
+        rec_res = self.client.get(reverse('workers:recommendations'), {
+            'service_category': WorkerProfile.Profession.PAINTER,
+            'work_description': 'interior painting primer',
+            'preferred_location': 'Hyderabad',
+            'budget': '8000',
+        })
+        self.assertContains(rec_res, 'E2E Painter')
+
+        # 4. Worker receives notification, uses Material Estimator -> Quotation Assistant -> submits quote
+        self.assertTrue(
+            Notification.objects.filter(recipient=worker, category=Notification.Category.REQUEST).exists()
+        )
+        self.client.force_login(worker)
+        self.client.post(reverse('services:material_estimator'), {
+            'action': 'transfer',
+            'category': 'painting',
+            'request_id': str(sr.pk),
+            'transfer_material_cost': '3000.00',
+        })
+        self.client.post(reverse('services:quotation_assistant', args=[sr.pk]), {
+            'action': 'apply',
+            'work_description': sr.description,
+            'material_cost': '3000.00',
+            'labour_cost': '3500.00',
+            'transportation_cost': '300.00',
+            'other_expenses': '200.00',
+            'expected_completion_days': '3',
+        })
+        # Still 0 quotations until manual submit!
+        self.assertEqual(Quotation.objects.count(), 0)
+        self.client.post(reverse('services:quotation_create', args=[sr.pk]), {
+            'estimated_total_price': '7000.00',
+            'expected_completion_days': '3',
+            'material_cost': '3000.00',
+            'labour_cost': '3500.00',
+            'proposal': 'Two coats emulsion with primer and clean masking.',
+        })
+        quote = Quotation.objects.get(service_request=sr, worker=worker)
+
+        # 5. Customer compares and accepts quotation -> creates exactly 1 Project
+        self.client.force_login(customer)
+        compare_res = self.client.get(reverse('services:compare_quotations', args=[sr.pk]))
+        self.assertContains(compare_res, '7000.00')
+        self.client.post(reverse('services:quotation_update_status', args=[quote.pk]), {'action': 'accept'})
+        self.assertEqual(Project.objects.count(), 1)
+        project = Project.objects.get(accepted_quotation=quote)
+
+        # 6. Customer & Worker exchange messages in 1 deduplicated Conversation
+        self.client.post(reverse('services:conversation_start'), {'project_id': str(project.pk)})
+        conv = Conversation.objects.get(customer=customer, worker=worker, service_request=sr)
+        self.client.post(reverse('services:conversation_detail', args=[conv.pk]), {'body': 'Please start tomorrow morning.'})
+        self.client.force_login(worker)
+        self.client.post(reverse('services:conversation_detail', args=[conv.pk]), {'body': 'Confirmed! Will arrive at 9 AM.'})
+        self.assertEqual(Message.objects.filter(conversation=conv).count(), 2)
+        inbox = self.client.get(reverse('services:inbox'))
+        self.assertEqual(inbox.status_code, 200)
+        self.assertContains(inbox, 'E2E Customer')
+
+        # 7. Worker starts, updates progress, marks ready for review; Customer confirms & reviews
+        self.client.post(reverse('services:project_start', args=[project.pk]))
+        self.client.post(reverse('services:project_add_update', args=[project.pk]), {
+            'status': Project.Status.IN_PROGRESS,
+            'progress_percentage': '60',
+            'update_date': today,
+            'work_completed': 'Primer and first coat finished',
+            'current_work_description': 'Completed masking, primer, and first wall coat.',
+        })
+        self.client.post(reverse('services:project_mark_ready_for_review', args=[project.pk]))
+
+        self.client.force_login(customer)
+        self.client.post(reverse('services:project_confirm_completion', args=[project.pk]))
+        project.refresh_from_db()
+        self.assertEqual(project.status, Project.Status.COMPLETED)
+        self.client.post(reverse('services:review_create', args=[project.pk]), {
+            'rating': '5',
+            'comment': 'Smooth finish, punctual, and spotless cleanup afterwards!',
+        })
+        self.assertEqual(Review.objects.count(), 1)
+        self.assertEqual(wp.average_rating, 5.0)
+
+        # 8. Admin checks dashboard stats, workers list, and moderates review with audit log
+        self.client.force_login(admin_user)
+        admin_dash = self.client.get(reverse('accounts:admin_dashboard'))
+        self.assertEqual(admin_dash.context['stats']['completed_projects'], 1)
+        self.assertEqual(admin_dash.context['stats']['total_reviews'], 1)
+        admin_workers = self.client.get(reverse('accounts:admin_workers'))
+        self.assertContains(admin_workers, 'E2E Painter')
+        self.assertContains(admin_workers, '5.0')
+        rev = Review.objects.get()
+        self.client.post(reverse('accounts:admin_review_moderate', args=[rev.pk]), {
+            'action': 'hide',
+            'reason': 'QA moderation check',
+        })
+        self.assertEqual(wp.total_reviews, 0)
+        self.client.post(reverse('accounts:admin_review_moderate', args=[rev.pk]), {
+            'action': 'restore',
+            'reason': 'QA restore check',
+        })
+        self.assertEqual(wp.total_reviews, 1)
+        self.assertEqual(AdminActivityLog.objects.count(), 2)

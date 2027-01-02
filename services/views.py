@@ -1808,6 +1808,7 @@ def messages_inbox(request):
             'service_request',
             'project',
         )
+        .prefetch_related('messages')
         .annotate(
             unread_count=Count(
                 'messages',
@@ -1823,7 +1824,8 @@ def messages_inbox(request):
         other = conv.other_participant(request.user)
         other_name, other_initials, other_photo = _avatar_info_for(other)
         other_role = 'Worker' if other.id == conv.worker_id else 'Customer'
-        last_msg = conv.last_message
+        prefetched_msgs = list(conv.messages.all())
+        last_msg = prefetched_msgs[-1] if prefetched_msgs else None
         total_unread += conv.unread_count
         items.append({
             'conversation': conv,

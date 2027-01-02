@@ -9,7 +9,7 @@ AdminActivityLog entry with administrator, action, target, reason, and time.
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -238,7 +238,11 @@ def admin_workers(request):
 
     qs = (
         WorkerProfile.objects.select_related('user', 'user__profile')
-        .annotate(portfolio_count=Count('portfolio_projects', distinct=True))
+        .annotate(
+            portfolio_count=Count('portfolio_projects', distinct=True),
+            visible_avg_rating=Avg('reviews__rating', filter=Q(reviews__is_hidden=False)),
+            visible_review_count=Count('reviews', filter=Q(reviews__is_hidden=False), distinct=True),
+        )
         .order_by('-is_reported', '-updated_at', 'id')
     )
     if profession in valid_professions:
@@ -254,7 +258,10 @@ def admin_workers(request):
         completion = wp.completion_details
         if filter_mode == 'incomplete' and completion['percentage'] >= 100:
             continue
-        rating_info = wp.rating_summary
+        rating_info = {
+            'average': round(float(wp.visible_avg_rating), 1) if wp.visible_avg_rating is not None else None,
+            'count': wp.visible_review_count,
+        }
         rows.append({
             'profile': wp,
             'completion': completion,
