@@ -284,6 +284,42 @@
             {% endif %}
         </div>
 
+        <!-- Recent Notifications Card -->
+        <div class="dashboard-card mt-4" id="recent-notifications">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 mb-3">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-bell text-primary me-2"></i>Recent Notifications
+                    </h2>
+                    <p class="text-muted small mb-0">Latest alerts about matching jobs, quotations, projects, and reviews.</p>
+                </div>
+                <a href="{% url 'accounts:notifications' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+                    View All{% if unread_notifications_count %} ({{ unread_notifications_count }} new){% endif %}
+                </a>
+            </div>
+            {% if recent_notifications %}
+            <div class="d-flex flex-column gap-2">
+                {% for item in recent_notifications %}
+                <a href="{% url 'accounts:notification_open' item.pk %}" class="notification-compact {% if not item.is_read %}notification-unread{% endif %} text-decoration-none">
+                    <span class="icon-chip icon-chip-sm {{ item.accent_class }} flex-shrink-0">
+                        <i class="bi {{ item.icon_class }}"></i>
+                    </span>
+                    <div class="min-w-0 flex-grow-1">
+                        <div class="d-flex align-items-center gap-2">
+                            {% if not item.is_read %}<span class="notif-unread-dot flex-shrink-0"></span>{% endif %}
+                            <span class="fw-semibold text-dark small text-truncate">{{ item.title }}</span>
+                            <span class="small text-muted ms-auto flex-shrink-0">{{ item.created_at|timesince }} ago</span>
+                        </div>
+                        <div class="small text-muted text-truncate">{{ item.message }}</div>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="small text-muted mb-0">No notifications yet.</p>
+            {% endif %}
+        </div>
+
         <!-- My Portfolio Section -->
         <div class="dashboard-card mt-4" id="my-portfolio">
             <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">

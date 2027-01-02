@@ -95,19 +95,77 @@
 
                 <div class="d-flex align-items-center gap-2 pt-2 pt-lg-0">
                     {% if user.is_authenticated %}
-                        <a
-                            href="{% url 'accounts:notifications' %}"
-                            class="btn btn-outline-secondary btn-sm karmiq-notif-btn position-relative"
-                            aria-label="Notifications"
-                            title="Notifications"
-                        >
-                            <i class="bi bi-bell"></i>
-                            {% if unread_notifications_count %}
-                                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger notif-badge">
-                                    {{ unread_notifications_count }}
-                                </span>
-                            {% endif %}
-                        </a>
+                        <div class="dropdown">
+                            <button
+                                class="btn btn-outline-secondary btn-sm karmiq-notif-btn position-relative"
+                                type="button"
+                                id="notificationDropdown"
+                                data-bs-toggle="dropdown"
+                                data-bs-auto-close="outside"
+                                aria-expanded="false"
+                                aria-label="Notifications"
+                                title="Notifications"
+                            >
+                                <i class="bi bi-bell"></i>
+                                {% if unread_notifications_count %}
+                                    <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger notif-badge">
+                                        {{ unread_notifications_count }}
+                                    </span>
+                                {% endif %}
+                            </button>
+                            <div class="dropdown-menu dropdown-menu-end notif-dropdown shadow-sm p-0" aria-labelledby="notificationDropdown">
+                                <div class="notif-dropdown-header d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
+                                    <span class="fw-bold small text-dark">
+                                        Notifications
+                                        {% if unread_notifications_count %}
+                                            <span class="badge rounded-pill text-bg-primary ms-1">{{ unread_notifications_count }}</span>
+                                        {% endif %}
+                                    </span>
+                                    {% if unread_notifications_count %}
+                                    <form method="post" action="{% url 'accounts:notifications_mark_all_read' %}">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                        <button type="submit" class="btn btn-link btn-sm p-0 text-decoration-none small">
+                                            Mark all read
+                                        </button>
+                                    </form>
+                                    {% endif %}
+                                </div>
+                                {% if recent_navbar_notifications %}
+                                    <div class="notif-dropdown-list">
+                                        {% for item in recent_navbar_notifications %}
+                                        <a
+                                            href="{% url 'accounts:notification_open' item.pk %}"
+                                            class="dropdown-item notif-dropdown-item {% if not item.is_read %}notif-dropdown-unread{% endif %}"
+                                        >
+                                            <span class="icon-chip icon-chip-sm {{ item.accent_class }} flex-shrink-0">
+                                                <i class="bi {{ item.icon_class }}"></i>
+                                            </span>
+                                            <div class="min-w-0 flex-grow-1">
+                                                <div class="d-flex align-items-center gap-1">
+                                                    {% if not item.is_read %}
+                                                        <span class="notif-unread-dot flex-shrink-0"></span>
+                                                    {% endif %}
+                                                    <span class="fw-semibold text-dark small text-truncate">{{ item.title }}</span>
+                                                </div>
+                                                <div class="text-muted small text-truncate">{{ item.message }}</div>
+                                                <div class="text-muted notif-time">{{ item.created_at|timesince }} ago</div>
+                                            </div>
+                                        </a>
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    <div class="px-3 py-4 text-center small text-muted">
+                                        No notifications yet.
+                                    </div>
+                                {% endif %}
+                                <div class="border-top text-center py-2">
+                                    <a href="{% url 'accounts:notifications' %}" class="small fw-semibold text-decoration-none">
+                                        View all notifications
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
                         <a
                             href="{% url 'accounts:dashboard' %}"
                             class="btn btn-outline-primary btn-karmiq-outline"

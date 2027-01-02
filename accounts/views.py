@@ -194,15 +194,41 @@ def customer_dashboard(request):
     return render(request, 'accounts/customer_dashboard.html', context)
 
 
+def _is_safe_internal_url(url):
+    return bool(url) and url.startswith('/') and not url.startswith('//')
+
+
 @login_required
 def notifications_list(request):
-    """Show the logged-in user's in-app notifications."""
-    user_notifications = request.user.notifications.all()
+    """Show the logged-in user's in-app notifications with optional Unread filter."""
+    all_notifications = request.user.notifications.all()
+    unread_count = all_notifications.filter(is_read=False).count()
+    filter_mode = request.GET.get('filter', '').strip().lower()
+    if filter_mode == 'unread':
+        shown_notifications = all_notifications.filter(is_read=False)
+    else:
+        filter_mode = 'all'
+        shown_notifications = all_notifications
+
     context = {
-        'notifications': user_notifications,
-        'unread_count': user_notifications.filter(is_read=False).count(),
+        'notifications': shown_notifications,
+        'unread_count': unread_count,
+        'total_count': all_notifications.count(),
+        'filter_mode': filter_mode,
     }
     return render(request, 'accounts/notifications.html', context)
+
+
+@login_required
+def notification_open(request, pk):
+    """Mark the user's notification as read and safely redirect to its target page."""
+    notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
+    if not notification.is_read:
+        notification.is_read = True
+        notification.save(update_fields=['is_read'])
+    if _is_safe_internal_url(notification.link):
+        return redirect(notification.link)
+    return redirect('accounts:notifications')
 
 
 @login_required
@@ -214,7 +240,7 @@ def notification_mark_read(request, pk):
         notification.is_read = True
         notification.save(update_fields=['is_read'])
     next_url = request.POST.get('next', '').strip()
-    if next_url and next_url.startswith('/'):
+    if _is_safe_internal_url(next_url):
         return redirect(next_url)
     return redirect('accounts:notifications')
 
@@ -225,4 +251,20 @@ def notifications_mark_all_read(request):
     """Mark all unread notifications for the logged-in user as read."""
     request.user.notifications.filter(is_read=False).update(is_read=True)
     messages.success(request, 'All notifications marked as read.')
+    next_url = request.POST.get('next', '').strip()
+    if _is_safe_internal_url(next_url):
+        return redirect(next_url)
+    return redirect('accounts:notifications')
+
+
+@login_required
+@require_POST
+def notification_delete(request, pk):
+    """Allow a user to delete only their own notification."""
+    notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
+    notification.delete()
+    messages.info(request, 'Notification deleted.')
+    next_url = request.POST.get('next', '').strip()
+    if _is_safe_internal_url(next_url):
+        return redirect(next_url)
     return redirect('accounts:notifications')

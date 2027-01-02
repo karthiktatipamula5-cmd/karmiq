@@ -239,6 +239,34 @@ def request_create(request):
         form = ServiceRequestForm(request.POST, request.FILES)
         if form.is_valid():
             service_request = form.save(customer=request.user)
+            # Notify active workers whose profession matches the requested category.
+            matching_workers = (
+                WorkerProfile.objects.filter(
+                    profession=service_request.profession_required,
+                    user__is_active=True,
+                    user__profile__account_type=UserProfile.AccountType.WORKER,
+                )
+                .exclude(user=request.user)
+                .select_related('user')
+            )
+            request_link = reverse('services:request_detail', args=[service_request.pk])
+            prof_label = service_request.get_profession_required_display()
+            new_notifications = [
+                Notification(
+                    recipient=wp.user,
+                    title='New Matching Service Request',
+                    message=(
+                        f'New {prof_label} request in {service_request.locality}, '
+                        f'{service_request.city}: "{service_request.title}".'
+                    ),
+                    link=request_link,
+                    notification_type=Notification.Type.INFO,
+                    category=Notification.Category.REQUEST,
+                )
+                for wp in matching_workers
+            ]
+            if new_notifications:
+                Notification.objects.bulk_create(new_notifications)
             messages.success(
                 request,
                 f'Service request "{service_request.title}" has been posted.',
@@ -582,6 +610,17 @@ def quotation_create(request, request_pk):
                     quotation.status = Quotation.Status.PENDING
                     quotation.save()
                     _sync_request_status_after_quotation_change(service_request)
+                    Notification.objects.create(
+                        recipient=service_request.customer,
+                        title='New Quotation Received',
+                        message=(
+                            f'{worker_profile.full_name} submitted a quotation of '
+                            f'₹{quotation.estimated_total_price} for "{service_request.title}".'
+                        ),
+                        link=f"{reverse('services:request_detail', args=[service_request.pk])}#received-quotations",
+                        notification_type=Notification.Type.INFO,
+                        category=Notification.Category.QUOTATION,
+                    )
             except IntegrityError:
                 messages.error(
                     request,
@@ -789,6 +828,7 @@ def quotation_update_status(request, pk):
                 ),
                 link=reverse('services:project_detail', args=[project.pk]),
                 notification_type=Notification.Type.SUCCESS,
+                category=Notification.Category.QUOTATION,
             )
             for other_quote in competing_quotes:
                 Notification.objects.create(
@@ -800,6 +840,7 @@ def quotation_update_status(request, pk):
                     ),
                     link=reverse('services:my_quotations'),
                     notification_type=Notification.Type.WARNING,
+                    category=Notification.Category.QUOTATION,
                 )
             Notification.objects.create(
                 recipient=locked_request.customer,
@@ -810,6 +851,7 @@ def quotation_update_status(request, pk):
                 ),
                 link=reverse('services:project_detail', args=[project.pk]),
                 notification_type=Notification.Type.SUCCESS,
+                category=Notification.Category.PROJECT,
             )
 
         messages.success(
@@ -834,6 +876,7 @@ def quotation_update_status(request, pk):
                 ),
                 link=reverse('services:my_quotations'),
                 notification_type=Notification.Type.WARNING,
+                category=Notification.Category.QUOTATION,
             )
         messages.info(
             request,
@@ -1115,6 +1158,7 @@ def project_start(request, pk):
             message=f'{project.worker_profile.full_name} has started work on "{project.title}".',
             link=reverse('services:project_detail', args=[project.pk]),
             notification_type=Notification.Type.INFO,
+            category=Notification.Category.PROJECT,
         )
 
     messages.success(request, 'Project started successfully.')
@@ -1136,15 +1180,30 @@ def project_add_update(request, pk):
         form = ProjectUpdateForm(request.POST, request.FILES, project=project)
         if form.is_valid():
             update_obj = form.save(author=request.user)
-            Notification.objects.create(
-                recipient=project.customer,
-                title='Project Progress Updated',
-                message=(
+            photo_count = update_obj.images.count()
+            if photo_count:
+                photo_label = 'photo' if photo_count == 1 else 'photos'
+                notif_title = 'Progress Update & New Photos'
+                notif_message = (
+                    f'"{project.title}" is now {update_obj.progress_percentage}% complete '
+                    f'({project.get_status_display()}) with {photo_count} new progress {photo_label}.'
+                )
+                notif_category = Notification.Category.PHOTO
+            else:
+                notif_title = 'Project Progress Updated'
+                notif_message = (
                     f'"{project.title}" is now {update_obj.progress_percentage}% complete '
                     f'({project.get_status_display()}).'
-                ),
+                )
+                notif_category = Notification.Category.PROJECT
+
+            Notification.objects.create(
+                recipient=project.customer,
+                title=notif_title,
+                message=notif_message,
                 link=reverse('services:project_detail', args=[project.pk]),
                 notification_type=Notification.Type.INFO,
+                category=notif_category,
             )
             messages.success(request, 'Progress update saved.')
             return redirect('services:project_detail', pk=project.pk)
@@ -1200,6 +1259,7 @@ def project_mark_ready_for_review(request, pk):
             ),
             link=reverse('services:project_detail', args=[project.pk]),
             notification_type=Notification.Type.WARNING,
+            category=Notification.Category.PROJECT,
         )
 
     messages.success(request, 'Project marked as Ready for Review. Customer has been notified.')
@@ -1246,6 +1306,7 @@ def project_confirm_completion(request, pk):
             ),
             link=reverse('services:project_detail', args=[project.pk]),
             notification_type=Notification.Type.SUCCESS,
+            category=Notification.Category.PROJECT,
         )
 
     messages.success(request, f'Project "{project.title}" has been marked Completed.')
@@ -1300,6 +1361,7 @@ def review_create(request, project_pk):
                         ),
                         link=f"{reverse('accounts:worker_dashboard')}#my-reviews",
                         notification_type=Notification.Type.SUCCESS,
+                        category=Notification.Category.REVIEW,
                     )
             except IntegrityError:
                 messages.info(request, 'A review has already been submitted for this project.')

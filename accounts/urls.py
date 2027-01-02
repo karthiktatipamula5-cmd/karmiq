@@ -14,9 +14,19 @@ urlpatterns = [
     # In-app Notifications
     path('notifications/', views.notifications_list, name='notifications'),
     path(
+        'notifications/<int:pk>/open/',
+        views.notification_open,
+        name='notification_open',
+    ),
+    path(
         'notifications/<int:pk>/read/',
         views.notification_mark_read,
         name='notification_mark_read',
+    ),
+    path(
+        'notifications/<int:pk>/delete/',
+        views.notification_delete,
+        name='notification_delete',
     ),
     path(
         'notifications/read-all/',
