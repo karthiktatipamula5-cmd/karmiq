@@ -1,0 +1,181 @@
+<!-- KARMIQ Telugu & English Voice Assistant Widget -->
+<div
+    id="karmiqVoiceAssistant"
+    class="voice-widget-root"
+    data-interpret-url="{% url 'services:voice_interpret' %}"
+    data-user-role="{% if user.is_authenticated and user.profile %}{{ user.profile.account_type }}{% else %}guest{% endif %}"
+>
+    <!-- Floating Trigger Button -->
+    <button
+        type="button"
+        id="voiceWidgetToggle"
+        class="voice-fab shadow-sm"
+        aria-expanded="false"
+        aria-controls="voiceWidgetPanel"
+        aria-label="Open Telugu and English Voice Assistant"
+        title="Voice Assistant (English / తెలుగు)"
+    >
+        <i class="bi bi-mic-fill" aria-hidden="true"></i>
+        <span class="voice-fab-label d-none d-sm-inline">Voice</span>
+    </button>
+
+    <!-- Slide-up Light-Theme Panel -->
+    <section
+        id="voiceWidgetPanel"
+        class="voice-panel shadow-lg"
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="voicePanelTitle"
+        hidden
+    >
+        <!-- Header -->
+        <div class="voice-panel-header d-flex align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+                <span class="voice-panel-icon flex-shrink-0" aria-hidden="true">
+                    <i class="bi bi-mic-fill"></i>
+                </span>
+                <div class="min-w-0">
+                    <h2 id="voicePanelTitle" class="voice-panel-title mb-0">Voice Assistant</h2>
+                    <div class="voice-panel-subtitle">English &amp; తెలుగు &bull; No audio stored</div>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <select
+                    id="voiceLanguageSelect"
+                    class="form-select form-select-sm voice-lang-select"
+                    aria-label="Select voice language"
+                >
+                    <option value="en-IN">English</option>
+                    <option value="te-IN">తెలుగు</option>
+                </select>
+                <button
+                    type="button"
+                    id="voiceWidgetClose"
+                    class="btn-close btn-sm"
+                    aria-label="Close voice assistant"
+                ></button>
+            </div>
+        </div>
+
+        <!-- Body -->
+        <div class="voice-panel-body">
+            <!-- Honest browser/language support banner -->
+            <div id="voiceSupportNotice" class="alert alert-warning karmiq-alert small py-2 px-3 mb-3" hidden></div>
+
+            <!-- Mic Controls & Status -->
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <button
+                    type="button"
+                    id="voiceMicStartBtn"
+                    class="btn btn-primary btn-karmiq-primary btn-sm flex-grow-1"
+                >
+                    <i class="bi bi-mic-fill me-1"></i>Start Speaking
+                </button>
+                <button
+                    type="button"
+                    id="voiceMicStopBtn"
+                    class="btn btn-danger btn-sm flex-grow-1"
+                    hidden
+                >
+                    <i class="bi bi-stop-circle-fill me-1"></i>Stop Listening
+                </button>
+                <button
+                    type="button"
+                    id="voiceStopSpeakBtn"
+                    class="btn btn-outline-secondary btn-sm karmiq-subtle-btn flex-shrink-0"
+                    title="Stop assistant speech"
+                    aria-label="Stop speaking"
+                    hidden
+                >
+                    <i class="bi bi-volume-mute-fill me-1"></i>Stop Audio
+                </button>
+            </div>
+
+            <!-- Live Listening / Processing Indicator -->
+            <div id="voiceStatusBar" class="voice-status-bar mb-3" hidden>
+                <span class="voice-status-dot" aria-hidden="true"></span>
+                <span id="voiceStatusText" class="small fw-semibold">Listening...</span>
+            </div>
+
+            <!-- Editable Recognized Text / Fallback Input Form -->
+            <form id="voiceCommandForm" class="mb-3" novalidate>
+                {% csrf_token %}
+                <label for="voiceCommandInput" id="voiceInputLabel" class="form-label small fw-semibold mb-1">
+                    Recognized text (edit anytime or type below)
+                </label>
+                <textarea
+                    id="voiceCommandInput"
+                    class="form-control form-control-sm voice-textarea mb-2"
+                    rows="2"
+                    maxlength="400"
+                    placeholder='e.g. "Find an electrician near me" or "నాకు ఒక ప్లంబర్ కావాలి"'
+                ></textarea>
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <button
+                        type="button"
+                        id="voiceClearBtn"
+                        class="btn btn-link btn-sm text-muted p-0 text-decoration-none"
+                    >
+                        Clear
+                    </button>
+                    <button
+                        type="submit"
+                        id="voiceSubmitBtn"
+                        class="btn btn-primary btn-karmiq-primary btn-sm"
+                    >
+                        <i class="bi bi-send me-1"></i>Submit Command
+                    </button>
+                </div>
+            </form>
+
+            <!-- Assistant Response Area -->
+            <div id="voiceResponseCard" class="voice-response-card mb-3" hidden>
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                    <span class="small fw-bold text-dark" id="voiceResponseHeader">
+                        <i class="bi bi-chat-dots text-primary me-1"></i>Assistant Reply
+                    </span>
+                    <button
+                        type="button"
+                        id="voiceReplayBtn"
+                        class="btn btn-link btn-sm p-0 text-decoration-none small"
+                        title="Play reply aloud"
+                    >
+                        <i class="bi bi-volume-up me-1"></i>Speak
+                    </button>
+                </div>
+                <p id="voiceReplyText" class="small text-dark mb-2"></p>
+
+                <!-- Real DB Summary Counters (when applicable) -->
+                <div id="voiceSummaryRow" class="d-flex flex-wrap gap-2 mb-2" hidden></div>
+
+                <!-- Extracted Service Request Confirmation Box -->
+                <div id="voiceConfirmBox" class="voice-confirm-box mb-2" hidden>
+                    <div class="small fw-bold text-dark mb-1" id="voiceConfirmTitle">
+                        <i class="bi bi-shield-check text-primary me-1"></i>Please Confirm Details
+                    </div>
+                    <dl class="small mb-2 voice-confirm-dl" id="voiceConfirmDetails"></dl>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a id="voiceConfirmProceedBtn" href="#" class="btn btn-primary btn-karmiq-primary btn-sm">
+                            Confirm &amp; Open Request Form
+                        </a>
+                        <button type="button" id="voiceConfirmCancelBtn" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                            Edit / Cancel
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Safe Navigation Button (non-confirmation intents) -->
+                <a id="voiceActionLink" href="#" class="btn btn-outline-primary btn-karmiq-outline btn-sm" hidden></a>
+
+                <!-- TTS Voice Availability Notice (e.g. Telugu voice missing) -->
+                <div id="voiceTtsNotice" class="small text-muted mt-2" hidden></div>
+            </div>
+
+            <!-- Example Command Chips -->
+            <div>
+                <div class="small fw-semibold text-muted mb-2" id="voiceExamplesLabel">Try saying or clicking:</div>
+                <div id="voiceSuggestions" class="d-flex flex-wrap gap-1"></div>
+            </div>
+        </div>
+    </section>
+</div>

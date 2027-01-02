@@ -16,7 +16,10 @@ from accounts.decorators import customer_required, get_dashboard_url_for_user, w
 from accounts.models import Notification, UserProfile
 from workers.models import WorkerProfile
 
+import json
 from decimal import Decimal, InvalidOperation
+
+from django.http import JsonResponse
 
 from .forms import (
     AvailableJobsFilterForm,
@@ -40,6 +43,12 @@ from .material_estimator import (
 from .quotation_assistant import (
     calculate_quotation_estimate,
     get_historical_price_range,
+)
+from .voice_assistant import (
+    MAX_COMMAND_LENGTH,
+    SUPPORTED_LANGUAGES,
+    interpret_voice_command,
+    normalize_language,
 )
 from .models import (
     Project,
@@ -1665,3 +1674,54 @@ def material_estimator(request):
         'service_request': service_request,
     }
     return render(request, 'services/material_estimator.html', context)
+
+
+# ==========================================================================
+# Telugu & English Voice Assistant Endpoint
+# ==========================================================================
+
+@require_POST
+def voice_interpret(request):
+    """CSRF-protected JSON endpoint interpreting Telugu/English text commands.
+
+    No audio is received or stored. All commands are validated on the server
+    and strictly respect existing user roles and data ownership.
+    """
+    try:
+        payload = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse(
+            {'ok': False, 'reply_text': 'Invalid request payload.'},
+            status=400,
+        )
+
+    if not isinstance(payload, dict):
+        return JsonResponse(
+            {'ok': False, 'reply_text': 'Invalid request payload.'},
+            status=400,
+        )
+
+    raw_text = payload.get('text', '')
+    raw_language = payload.get('language', 'en-IN')
+    if not isinstance(raw_text, str) or not isinstance(raw_language, str):
+        return JsonResponse(
+            {'ok': False, 'reply_text': 'Command text and language must be valid strings.'},
+            status=400,
+        )
+
+    if len(raw_text.strip()) > MAX_COMMAND_LENGTH:
+        return JsonResponse(
+            {
+                'ok': False,
+                'reply_text': f'Command is too long (maximum {MAX_COMMAND_LENGTH} characters).',
+            },
+            status=400,
+        )
+
+    language = normalize_language(raw_language)
+    if raw_language not in SUPPORTED_LANGUAGES and not raw_language.lower().startswith('te'):
+        language = 'en-IN'
+
+    result = interpret_voice_command(raw_text, language=language, user=request.user)
+    status_code = 200 if result['ok'] else 400
+    return JsonResponse(result, status=status_code)

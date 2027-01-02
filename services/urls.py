@@ -55,4 +55,6 @@ urlpatterns = [
     path('reviews/<int:pk>/edit/', views.review_edit, name='review_edit'),
     # Smart Material Estimator
     path('materials/', views.material_estimator, name='material_estimator'),
+    # Telugu & English Voice Assistant
+    path('voice-assistant/interpret/', views.voice_interpret, name='voice_interpret'),
 ]

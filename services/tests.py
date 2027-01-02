@@ -1994,3 +1994,272 @@ class SmartMaterialEstimatorTests(TestCase):
             follow=True,
         )
         self.assertContains(own_res, 'select a valid open service request')
+
+
+class VoiceAssistantTests(TestCase):
+    def setUp(self):
+        from .models import Project, Quotation
+
+        self.future_date = timezone.localdate() + timedelta(days=5)
+        self.customer = self._create_account(
+            'Priya Nair',
+            'priya.voice@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.other_customer = self._create_account(
+            'Arjun Menon',
+            'arjun.voice@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.plumber = self._create_account(
+            'Ramesh Rao',
+            'ramesh.voice@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PLUMBER,
+            city='Hyderabad',
+        )
+        self.electrician = self._create_account(
+            'Aarav Sharma',
+            'aarav.voice@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            city='Bengaluru',
+        )
+        self.painter = self._create_account(
+            'Kiran Reddy',
+            'kiran.voice@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PAINTER,
+            city='Hyderabad',
+        )
+
+        # Customer's request + quotation + active project
+        self.cust_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Tap Leak Repair',
+            profession_required=WorkerProfile.Profession.PLUMBER,
+            description='Fix leaking kitchen tap.',
+            city='Hyderabad',
+            locality='Banjara Hills',
+            full_address='Flat 4, Park View',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.QUOTATIONS_RECEIVED,
+        )
+        self.cust_quote = Quotation.objects.create(
+            service_request=self.cust_request,
+            worker=self.plumber,
+            worker_profile=self.plumber.worker_profile,
+            estimated_total_price='1200.00',
+            expected_completion_days=1,
+            proposal='Quick leak repair with replacement washer.',
+            status=Quotation.Status.ACCEPTED,
+        )
+        self.cust_project = Project.objects.create(
+            customer=self.customer,
+            worker=self.plumber,
+            worker_profile=self.plumber.worker_profile,
+            service_request=self.cust_request,
+            accepted_quotation=self.cust_quote,
+            title='Tap Leak Repair',
+            status=Project.Status.IN_PROGRESS,
+            progress_percentage=50,
+            expected_completion_date=self.future_date,
+        )
+
+        # Other customer's PRIVATE request + quotation + project (must NEVER leak!)
+        self.other_request = ServiceRequest.objects.create(
+            customer=self.other_customer,
+            title='Private Villa Painting',
+            profession_required=WorkerProfile.Profession.PAINTER,
+            description='Full exterior painting job.',
+            city='Hyderabad',
+            locality='Jubilee Hills',
+            full_address='Villa 9',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.QUOTATIONS_RECEIVED,
+        )
+        self.other_quote = Quotation.objects.create(
+            service_request=self.other_request,
+            worker=self.painter,
+            worker_profile=self.painter.worker_profile,
+            estimated_total_price='25000.00',
+            expected_completion_days=6,
+            proposal='Two coats exterior weatherproof paint.',
+            status=Quotation.Status.PENDING,
+        )
+        self.other_project = Project.objects.create(
+            customer=self.other_customer,
+            worker=self.painter,
+            worker_profile=self.painter.worker_profile,
+            service_request=self.other_request,
+            accepted_quotation=self.other_quote,
+            title='Private Villa Painting',
+            status=Project.Status.IN_PROGRESS,
+            progress_percentage=30,
+            expected_completion_date=self.future_date,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession='', city=''):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeVoicePass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(user=user, profession=profession, city=city)
+        return user
+
+    def _post_voice(self, text, language='en-IN'):
+        import json
+        return self.client.post(
+            reverse('services:voice_interpret'),
+            data=json.dumps({'text': text, 'language': language}),
+            content_type='application/json',
+        )
+
+    def test_widget_present_on_homepage(self):
+        res = self.client.get(reverse('services:home'))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'voiceWidgetToggle')
+        self.assertContains(res, 'voiceLanguageSelect')
+        self.assertContains(res, 'voiceCommandInput')
+        self.assertContains(res, 'voice_assistant.js')
+        self.assertContains(res, reverse('services:voice_interpret'))
+
+    def test_telugu_commands_find_workers_and_quotations(self):
+        self.client.force_login(self.customer)
+
+        res_plumber = self._post_voice('నాకు ఒక ప్లంబర్ కావాలి', 'te-IN')
+        self.assertEqual(res_plumber.status_code, 200)
+        data = res_plumber.json()
+        self.assertEqual(data['intent'], 'find_workers')
+        self.assertEqual(data['extracted']['profession_key'], 'plumber')
+        self.assertIn('profession=plumber', data['action_url'])
+        self.assertEqual(data['summary_items'][0]['value'], 1)
+
+        res_painter = self._post_voice('నాకు పెయింటర్ కావాలి.', 'te-IN')
+        self.assertEqual(res_painter.json()['extracted']['profession_key'], 'painter')
+
+        res_quote = self._post_voice('నా quotation చూపించు.', 'te-IN')
+        q_data = res_quote.json()
+        self.assertEqual(q_data['intent'], 'view_quotations')
+        # Strictly customer's OWN quotation count (1), NOT other_customer's!
+        self.assertEqual(q_data['summary_items'][0]['value'], 1)
+        self.assertEqual(q_data['summary_items'][1]['value'], 0)
+
+    def test_english_commands_and_strict_user_isolation(self):
+        self.client.force_login(self.customer)
+
+        elec = self._post_voice('Find an electrician near me.', 'en-IN').json()
+        self.assertEqual(elec['intent'], 'find_workers')
+        self.assertEqual(elec['extracted']['profession_key'], 'electrician')
+        self.assertEqual(elec['summary_items'][0]['value'], 1)
+
+        hyderabad = self._post_voice('I need a plumber in Hyderabad', 'en-IN').json()
+        self.assertEqual(hyderabad['extracted']['city'], 'Hyderabad')
+        self.assertIn('city=Hyderabad', hyderabad['action_url'])
+
+        proj = self._post_voice('Show my active projects.', 'en-IN').json()
+        self.assertEqual(proj['intent'], 'view_projects')
+        # Strictly 1 total / 1 active (other_customer's project is excluded)
+        self.assertEqual(proj['summary_items'][0]['value'], 1)
+        self.assertEqual(proj['summary_items'][1]['value'], 1)
+
+        dash = self._post_voice('Open my dashboard', 'en-IN').json()
+        self.assertEqual(dash['action_url'], reverse('accounts:customer_dashboard'))
+
+        help_res = self._post_voice('Help', 'en-IN').json()
+        self.assertEqual(help_res['intent'], 'help')
+
+    def test_worker_commands_and_role_awareness(self):
+        self.client.force_login(self.plumber)
+
+        jobs = self._post_voice('Show available jobs', 'en-IN').json()
+        self.assertEqual(jobs['intent'], 'view_available_jobs')
+        self.assertEqual(jobs['action_url'], reverse('services:available_jobs'))
+
+        quotes = self._post_voice('Show my quotations', 'en-IN').json()
+        self.assertEqual(quotes['intent'], 'view_quotations')
+        self.assertEqual(quotes['action_url'], reverse('services:my_quotations'))
+        self.assertEqual(quotes['summary_items'][0]['value'], 1)
+        self.assertEqual(quotes['summary_items'][2]['value'], 1)  # 1 accepted
+
+        dash = self._post_voice('Open my dashboard', 'en-IN').json()
+        self.assertEqual(dash['action_url'], reverse('accounts:worker_dashboard'))
+
+        # Workers cannot start a customer service request via voice
+        req = self._post_voice('Create a service request for a painter', 'en-IN').json()
+        self.assertFalse(req['requires_confirmation'])
+        self.assertEqual(req['action_url'], reverse('services:available_jobs'))
+
+    def test_create_service_request_requires_confirmation_and_never_auto_submits(self):
+        self.client.force_login(self.customer)
+        initial_count = ServiceRequest.objects.count()
+
+        res = self._post_voice('Create a service request for a painter in Hyderabad', 'en-IN')
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data['intent'], 'create_service_request')
+        self.assertTrue(data['requires_confirmation'])
+        self.assertEqual(data['extracted']['profession_key'], 'painter')
+        self.assertEqual(data['extracted']['city'], 'Hyderabad')
+        self.assertIn(reverse('services:request_create'), data['action_url'])
+        self.assertIn('profession=painter', data['action_url'])
+        self.assertIn('city=Hyderabad', data['action_url'])
+        # Crucial safety check: NO ServiceRequest row created automatically
+        self.assertEqual(ServiceRequest.objects.count(), initial_count)
+
+    def test_blocked_actions_and_guest_security(self):
+        self.client.force_login(self.customer)
+        for cmd, lang in [
+            ('Accept quotation now', 'en-IN'),
+            ('Make payment for the worker', 'en-IN'),
+            ('Change my password', 'en-IN'),
+            ('కొటేషన్ ఆమోదించు', 'te-IN'),
+            ('పేమెంట్ చేయాలి', 'te-IN'),
+        ]:
+            data = self._post_voice(cmd, lang).json()
+            self.assertEqual(data['intent'], 'blocked_action', msg=cmd)
+            self.assertTrue(data['is_blocked'], msg=cmd)
+            self.assertEqual(data['action_url'], '')
+
+        # Guest must be redirected to login for private intents & never see counts
+        self.client.logout()
+        for cmd in ['Show my quotations', 'Show my active projects', 'Create a service request']:
+            data = self._post_voice(cmd, 'en-IN').json()
+            self.assertEqual(data['action_url'], reverse('accounts:login'))
+            self.assertEqual(data['summary_items'], [])
+
+    def test_server_side_validation_errors(self):
+        # GET is not allowed
+        self.assertEqual(self.client.get(reverse('services:voice_interpret')).status_code, 405)
+
+        # Empty command
+        self.assertEqual(self._post_voice('   ', 'en-IN').status_code, 400)
+
+        # Overlong command
+        self.assertEqual(self._post_voice('a' * 450, 'en-IN').status_code, 400)
+
+        # Invalid JSON
+        bad_json = self.client.post(
+            reverse('services:voice_interpret'),
+            data='{not json',
+            content_type='application/json',
+        )
+        self.assertEqual(bad_json.status_code, 400)
+
+        # Non-string text field
+        import json
+        bad_type = self.client.post(
+            reverse('services:voice_interpret'),
+            data=json.dumps({'text': ['list'], 'language': 'en-IN'}),
+            content_type='application/json',
+        )
+        self.assertEqual(bad_type.status_code, 400)
