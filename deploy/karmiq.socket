@@ -1,0 +1,14 @@
+# Example systemd socket file paired with deploy/karmiq.service.
+# Copy to: /etc/systemd/system/karmiq.socket
+
+[Unit]
+Description=KARMIQ Gunicorn socket
+
+[Socket]
+ListenStream=/run/karmiq/gunicorn.sock
+SocketUser=ubuntu
+SocketGroup=www-data
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

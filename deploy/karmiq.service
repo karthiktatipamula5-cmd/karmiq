@@ -1,0 +1,28 @@
+# Example systemd unit file for KARMIQ on Ubuntu EC2.
+# Copy to: /etc/systemd/system/karmiq.service
+# Adjust User / WorkingDirectory / paths if your username or folder differs.
+
+[Unit]
+Description=KARMIQ Django Application (Gunicorn)
+Requires=karmiq.socket
+After=network.target
+
+[Service]
+Type=notify
+User=ubuntu
+Group=www-data
+RuntimeDirectory=karmiq
+WorkingDirectory=/home/ubuntu/karmiq
+EnvironmentFile=/home/ubuntu/karmiq/.env
+ExecStart=/home/ubuntu/karmiq/venv/bin/gunicorn \
+    --config /home/ubuntu/karmiq/deploy/gunicorn.conf.py \
+    config.wsgi:application
+ExecReload=/bin/kill -s HUP $MAINPID
+KillMode=mixed
+TimeoutStopSec=5
+PrivateTmp=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
