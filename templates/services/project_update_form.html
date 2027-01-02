@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}Update Progress — {{ project.title }} — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                    <div>
+                        <span class="section-badge mb-2">
+                            <i class="bi bi-graph-up-arrow me-1"></i>Progress Update
+                        </span>
+                        <h1 class="dashboard-title mb-1">Update Project Progress</h1>
+                        <p class="text-muted small mb-0">
+                            {{ project.title }} &bull; Current status: <strong>{{ project.get_status_display }}</strong> ({{ project.progress_percentage }}%)
+                        </p>
+                    </div>
+                    <a href="{% url 'services:project_detail' project.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+                        <i class="bi bi-arrow-left me-1"></i>Back to Project
+                    </a>
+                </div>
+
+                {% if form.non_field_errors %}
+                <div class="alert alert-danger karmiq-alert mb-4" role="alert">
+                    {% for error in form.non_field_errors %}
+                        <div>{{ error }}</div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <form method="post" enctype="multipart/form-data" novalidate class="dashboard-card">
+                    {% csrf_token %}
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label for="{{ form.status.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.status.label }}
+                            </label>
+                            {{ form.status }}
+                            {% for error in form.status.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="{{ form.progress_percentage.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.progress_percentage.label }}
+                            </label>
+                            {{ form.progress_percentage }}
+                            {% for error in form.progress_percentage.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="{{ form.update_date.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.update_date.label }}
+                            </label>
+                            {{ form.update_date }}
+                            {% for error in form.update_date.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="{{ form.work_completed.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.work_completed.label }}
+                        </label>
+                        {{ form.work_completed }}
+                        {% for error in form.work_completed.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="{{ form.current_work_description.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.current_work_description.label }}
+                        </label>
+                        {{ form.current_work_description }}
+                        {% for error in form.current_work_description.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="{{ form.progress_images.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.progress_images.label }}
+                            <span class="text-muted fw-normal small">(optional)</span>
+                        </label>
+                        {{ form.progress_images }}
+                        <div class="form-text">
+                            Upload up to 10 photos showing current progress (JPG, JPEG, PNG, or WEBP, max 5 MB each).
+                        </div>
+                        {% for error in form.progress_images.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 justify-content-end">
+                        <a href="{% url 'services:project_detail' project.pk %}" class="btn btn-outline-secondary karmiq-subtle-btn">
+                            Cancel
+                        </a>
+                        <button type="submit" class="btn btn-primary btn-karmiq-primary">
+                            <i class="bi bi-check2 me-1"></i>Save Progress Update
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

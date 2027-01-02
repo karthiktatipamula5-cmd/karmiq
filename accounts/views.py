@@ -1,10 +1,10 @@
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from services.models import ServiceRequest
+from services.models import Project, Quotation, ServiceRequest
 from services.views import SERVICE_CATEGORIES
 from workers.models import WorkerProfile
 
@@ -14,7 +14,7 @@ from .decorators import (
     worker_required,
 )
 from .forms import LoginForm, RegistrationForm
-from .models import UserProfile
+from .models import Notification, UserProfile
 
 
 def register_page(request):
@@ -91,6 +91,23 @@ def worker_dashboard(request):
         customer__is_active=True,
         customer__profile__account_type=UserProfile.AccountType.CUSTOMER,
     ).count()
+    quotations_qs = Quotation.objects.filter(worker=request.user).select_related(
+        'service_request'
+    )
+    quotation_stats = {
+        'total': quotations_qs.count(),
+        'pending': quotations_qs.filter(status=Quotation.Status.PENDING).count(),
+        'accepted': quotations_qs.filter(status=Quotation.Status.ACCEPTED).count(),
+        'rejected': quotations_qs.filter(status=Quotation.Status.REJECTED).count(),
+        'withdrawn': quotations_qs.filter(status=Quotation.Status.WITHDRAWN).count(),
+    }
+    recent_quotations = quotations_qs.order_by('-created_at')[:5]
+    worker_projects_qs = Project.objects.filter(worker=request.user)
+    project_stats = {
+        'total': worker_projects_qs.count(),
+        'active': worker_projects_qs.filter(status__in=Project.ACTIVE_STATUSES).count(),
+        'completed': worker_projects_qs.filter(status=Project.Status.COMPLETED).count(),
+    }
     context = {
         'profile': request.user.profile,
         'email': request.user.email,
@@ -98,6 +115,11 @@ def worker_dashboard(request):
         'completion': worker_profile.completion_details,
         'portfolio_projects': portfolio_projects,
         'open_jobs_count': open_jobs_count,
+        'quotation_stats': quotation_stats,
+        'recent_quotations': recent_quotations,
+        'project_stats': project_stats,
+        'recent_projects': worker_projects_qs.select_related('service_request')[:3],
+        'recent_notifications': request.user.notifications.all()[:3],
     }
     return render(request, 'accounts/worker_dashboard.html', context)
 
@@ -105,7 +127,28 @@ def worker_dashboard(request):
 @customer_required
 def customer_dashboard(request):
     """Customer-only dashboard."""
-    all_requests = ServiceRequest.objects.filter(customer=request.user)
+    all_requests = ServiceRequest.objects.filter(customer=request.user).prefetch_related('quotations')
+    received_quotations = (
+        Quotation.objects.filter(service_request__customer=request.user)
+        .exclude(status=Quotation.Status.WITHDRAWN)
+        .select_related(
+            'service_request',
+            'worker',
+            'worker_profile',
+            'worker_profile__user',
+            'worker_profile__user__profile',
+        )
+        .order_by('-created_at')
+    )
+    accepted_quotations = received_quotations.filter(status=Quotation.Status.ACCEPTED)
+    customer_projects_qs = Project.objects.filter(customer=request.user).select_related(
+        'worker_profile', 'worker_profile__user', 'worker_profile__user__profile'
+    )
+    project_stats = {
+        'total': customer_projects_qs.count(),
+        'active': customer_projects_qs.filter(status__in=Project.ACTIVE_STATUSES).count(),
+        'review': customer_projects_qs.filter(status=Project.Status.READY_FOR_REVIEW).count(),
+    }
     request_stats = {
         'total': all_requests.count(),
         'open': all_requests.filter(status=ServiceRequest.Status.OPEN).count(),
@@ -116,5 +159,47 @@ def customer_dashboard(request):
         'service_categories': SERVICE_CATEGORIES,
         'recent_requests': all_requests[:3],
         'request_stats': request_stats,
+        'received_quotations': received_quotations,
+        'accepted_quotations': accepted_quotations,
+        'pending_quotations_count': received_quotations.filter(
+            status=Quotation.Status.PENDING
+        ).count(),
+        'project_stats': project_stats,
+        'recent_projects': customer_projects_qs[:3],
+        'recent_notifications': request.user.notifications.all()[:3],
     }
     return render(request, 'accounts/customer_dashboard.html', context)
+
+
+@login_required
+def notifications_list(request):
+    """Show the logged-in user's in-app notifications."""
+    user_notifications = request.user.notifications.all()
+    context = {
+        'notifications': user_notifications,
+        'unread_count': user_notifications.filter(is_read=False).count(),
+    }
+    return render(request, 'accounts/notifications.html', context)
+
+
+@login_required
+@require_POST
+def notification_mark_read(request, pk):
+    """Mark a single notification belonging to the logged-in user as read."""
+    notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
+    if not notification.is_read:
+        notification.is_read = True
+        notification.save(update_fields=['is_read'])
+    next_url = request.POST.get('next', '').strip()
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
+    return redirect('accounts:notifications')
+
+
+@login_required
+@require_POST
+def notifications_mark_all_read(request):
+    """Mark all unread notifications for the logged-in user as read."""
+    request.user.notifications.filter(is_read=False).update(is_read=True)
+    messages.success(request, 'All notifications marked as read.')
+    return redirect('accounts:notifications')

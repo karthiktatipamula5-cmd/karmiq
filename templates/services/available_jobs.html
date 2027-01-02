@@ -133,10 +133,24 @@
                         </div>
                     </div>
 
-                    <a href="{% url 'services:request_detail' job.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
-                        View Request Details
-                        <i class="bi bi-arrow-right ms-1"></i>
-                    </a>
+                    <div class="d-grid gap-2">
+                        {% if job.my_active_quotation %}
+                            <div class="d-flex align-items-center justify-content-between small px-2 py-1 rounded-2 bg-light border">
+                                <span class="text-muted">Your quote: <strong class="text-dark">&#8377;{{ job.my_active_quotation.estimated_total_price|floatformat:"0" }}</strong></span>
+                                <span class="request-status-pill {{ job.my_active_quotation.status_style }}">{{ job.my_active_quotation.get_status_display }}</span>
+                            </div>
+                            <a href="{% url 'services:request_detail' job.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm w-100">
+                                View Request Details
+                            </a>
+                        {% else %}
+                            <a href="{% url 'services:quotation_create' job.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
+                                <i class="bi bi-send me-1"></i>Submit Quotation
+                            </a>
+                            <a href="{% url 'services:request_detail' job.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm w-100">
+                                View Request Details
+                            </a>
+                        {% endif %}
+                    </div>
                 </article>
             </div>
             {% endfor %}

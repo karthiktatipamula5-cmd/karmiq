@@ -1171,3 +1171,240 @@ body {
     color: #475569;
     border: 1px solid #cbd5e1;
 }
+
+/* ==========================================================================
+   Worker Quotation Management System
+   ========================================================================== */
+.quotation-card {
+    background-color: #ffffff;
+    border: 1px solid var(--karmiq-border);
+    border-radius: var(--karmiq-radius);
+    padding: 1.4rem;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.quotation-card:hover {
+    border-color: #93c5fd;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.05);
+}
+
+.quote-metrics-box {
+    background-color: var(--karmiq-bg-soft);
+    border: 1px solid var(--karmiq-border);
+    border-radius: var(--karmiq-radius-sm);
+    padding: 0.75rem 0.95rem;
+}
+
+.quote-amount {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--karmiq-text);
+    line-height: 1.25;
+}
+
+.quote-pending {
+    background-color: #fffbeb;
+    color: #b45309;
+    border: 1px solid #fde68a;
+}
+
+.quote-accepted {
+    background-color: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.quote-rejected {
+    background-color: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+}
+
+.quote-withdrawn {
+    background-color: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+}
+
+/* ==========================================================================
+   Quotation Comparison & In-App Notifications
+   ========================================================================== */
+.karmiq-notif-btn {
+    border-radius: var(--karmiq-radius-sm);
+    padding: 0.48rem 0.68rem;
+}
+
+.notif-badge {
+    font-size: 0.65rem;
+    padding: 0.28em 0.5em;
+}
+
+.notification-item {
+    background-color: #ffffff;
+    border: 1px solid var(--karmiq-border);
+    border-radius: var(--karmiq-radius);
+    padding: 1.2rem 1.35rem;
+}
+
+.notification-unread {
+    border-left: 4px solid var(--karmiq-primary);
+    background-color: #f8fbff;
+}
+
+.accepted-banner {
+    background-color: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-radius: var(--karmiq-radius);
+    padding: 1.15rem 1.35rem;
+}
+
+.compare-table th,
+.compare-table td {
+    padding: 0.95rem 1.1rem;
+    border-color: var(--karmiq-border);
+    vertical-align: middle;
+}
+
+.compare-table thead th {
+    background-color: var(--karmiq-bg-soft);
+    border-bottom: 2px solid var(--karmiq-border);
+}
+
+.compare-label-col {
+    width: 170px;
+    min-width: 150px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--karmiq-text-muted);
+    background-color: var(--karmiq-bg-soft);
+}
+
+.compare-worker-col {
+    min-width: 240px;
+}
+
+.compare-table td {
+    text-align: center;
+    font-size: 0.92rem;
+}
+
+.compare-accepted-col {
+    background-color: #f0fdf4 !important;
+}
+
+/* ==========================================================================
+   Project Tracking System & Timeline
+   ========================================================================== */
+.proj-not-started {
+    background-color: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+}
+
+.proj-started {
+    background-color: #ecfeff;
+    color: #0e7490;
+    border: 1px solid #a5f3fc;
+}
+
+.proj-in-progress {
+    background-color: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+}
+
+.proj-on-hold {
+    background-color: #f5f3ff;
+    color: #6d28d9;
+    border: 1px solid #ddd6fe;
+}
+
+.proj-review {
+    background-color: #fffbeb;
+    color: #b45309;
+    border: 1px solid #fde68a;
+}
+
+.proj-completed {
+    background-color: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.proj-cancelled {
+    background-color: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+}
+
+.karmiq-timeline {
+    position: relative;
+    padding-left: 2.25rem;
+}
+
+.karmiq-timeline::before {
+    content: "";
+    position: absolute;
+    left: 0.9rem;
+    top: 0.35rem;
+    bottom: 0.35rem;
+    width: 2px;
+    background-color: var(--karmiq-border);
+}
+
+.timeline-item {
+    position: relative;
+    padding-bottom: 1.35rem;
+}
+
+.timeline-item:last-child {
+    padding-bottom: 0;
+}
+
+.timeline-marker {
+    position: absolute;
+    left: -2.25rem;
+    top: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 1px var(--karmiq-border);
+}
+
+.timeline-marker.tone-primary {
+    background-color: var(--karmiq-primary-soft);
+    color: var(--karmiq-primary);
+}
+
+.timeline-marker.tone-info {
+    background-color: #ecfeff;
+    color: #0891b2;
+}
+
+.timeline-marker.tone-warning {
+    background-color: #fffbeb;
+    color: #d97706;
+}
+
+.timeline-marker.tone-success {
+    background-color: #ecfdf5;
+    color: #059669;
+}
+
+.timeline-title {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: var(--karmiq-text);
+}
+
+.update-history-card {
+    background-color: var(--karmiq-bg-soft);
+    border: 1px solid var(--karmiq-border);
+    border-radius: 12px;
+    padding: 1.15rem 1.25rem;
+}

@@ -153,11 +153,46 @@
                 {% if is_worker and not is_owner %}
                 <div class="dashboard-card mb-4">
                     <h2 class="dashboard-card-title fs-6 mb-2">
-                        <i class="bi bi-chat-left-quote text-primary me-2"></i>Quotations
+                        <i class="bi bi-chat-left-quote text-primary me-2"></i>Your Quotation
                     </h2>
-                    <p class="small text-muted mb-0">
-                        Submitting quotations will be enabled in the next KARMIQ phase.
-                    </p>
+                    {% if has_active_quotation and my_quotation %}
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="quote-amount fs-5">&#8377;{{ my_quotation.estimated_total_price|floatformat:"2" }}</span>
+                            <span class="request-status-pill {{ my_quotation.status_style }}">{{ my_quotation.get_status_display }}</span>
+                        </div>
+                        <p class="small text-muted mb-3">
+                            Timeline: <strong class="text-dark">{{ my_quotation.expected_completion_days }} day{{ my_quotation.expected_completion_days|pluralize }}</strong>
+                        </p>
+                        <div class="d-grid gap-2">
+                            {% if my_quotation.can_edit %}
+                                <a href="{% url 'services:quotation_edit' my_quotation.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                    <i class="bi bi-pencil-square me-1"></i>Edit Quotation
+                                </a>
+                            {% endif %}
+                            {% if my_quotation.can_withdraw %}
+                                <form method="post" action="{% url 'services:quotation_withdraw' my_quotation.pk %}" onsubmit="return confirm('Withdraw this quotation?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100 karmiq-subtle-btn">
+                                        Withdraw Quotation
+                                    </button>
+                                </form>
+                            {% endif %}
+                            <a href="{% url 'services:my_quotations' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                Go to My Quotations
+                            </a>
+                        </div>
+                    {% elif can_submit_quotation %}
+                        <p class="small text-muted mb-3">
+                            Interested in this job? Send your price estimate, timeline, and proposal.
+                        </p>
+                        <a href="{% url 'services:quotation_create' service_request.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm w-100">
+                            <i class="bi bi-send me-1"></i>Submit Quotation
+                        </a>
+                    {% else %}
+                        <p class="small text-muted mb-0">
+                            This request is no longer accepting new quotations.
+                        </p>
+                    {% endif %}
                 </div>
                 {% endif %}
 
@@ -176,6 +211,138 @@
                 </div>
             </div>
         </div>
+
+        {% if is_owner %}
+        <!-- Received Quotations Section (Customer Owner Only) -->
+        <div class="dashboard-card mt-4" id="received-quotations">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-chat-left-quote text-primary me-2"></i>Received Quotations
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        Review worker proposals, pricing, and completion timelines for this request.
+                    </p>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    {% if received_quotations %}
+                        <a href="{% url 'services:compare_quotations' service_request.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                            <i class="bi bi-layout-split me-1"></i>Compare Quotations
+                        </a>
+                    {% endif %}
+                    <span class="badge rounded-pill text-bg-primary">
+                        {{ received_quotations|length }} quotation{{ received_quotations|length|pluralize }}
+                    </span>
+                </div>
+            </div>
+
+            {% if received_quotations %}
+            <div class="row row-cols-1 row-cols-lg-2 g-4">
+                {% for quote in received_quotations %}
+                <div class="col">
+                    <article class="quotation-card h-100 d-flex flex-column">
+                        <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+                            <div class="d-flex align-items-center gap-3 min-w-0">
+                                {% if quote.worker_profile.profile_picture %}
+                                    <img
+                                        src="{{ quote.worker_profile.profile_picture.url }}"
+                                        alt="{{ quote.worker_profile.full_name }}"
+                                        class="profile-avatar-sm flex-shrink-0"
+                                    >
+                                {% else %}
+                                    <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">
+                                        {{ quote.worker_profile.initials }}
+                                    </div>
+                                {% endif %}
+                                <div class="min-w-0">
+                                    <h3 class="worker-dir-name text-truncate mb-0">{{ quote.worker_profile.full_name }}</h3>
+                                    <div class="small text-primary fw-semibold">
+                                        {% if quote.worker_profile.profession %}
+                                            {{ quote.worker_profile.get_profession_display }}
+                                        {% else %}
+                                            Skilled Worker
+                                        {% endif %}
+                                        {% if quote.worker_profile.years_of_experience is not None %}
+                                            <span class="text-muted fw-normal">&bull; {{ quote.worker_profile.years_of_experience }} yr{{ quote.worker_profile.years_of_experience|pluralize }} exp</span>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                            <span class="request-status-pill {{ quote.status_style }} flex-shrink-0">
+                                {{ quote.get_status_display }}
+                            </span>
+                        </div>
+
+                        <div class="quote-metrics-box mb-3">
+                            <div class="row g-2 small">
+                                <div class="col-6">
+                                    <div class="text-muted">Proposed Price</div>
+                                    <div class="quote-amount">&#8377;{{ quote.estimated_total_price|floatformat:"2" }}</div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="text-muted">Timeline</div>
+                                    <div class="fw-bold text-dark fs-6">
+                                        {{ quote.expected_completion_days }} day{{ quote.expected_completion_days|pluralize }}
+                                    </div>
+                                </div>
+                                {% if quote.material_cost is not None or quote.labour_cost is not None %}
+                                <div class="col-12 pt-1 border-top text-muted">
+                                    {% if quote.material_cost is not None %}
+                                        Material: &#8377;{{ quote.material_cost|floatformat:"2" }}
+                                    {% endif %}
+                                    {% if quote.material_cost is not None and quote.labour_cost is not None %} &bull; {% endif %}
+                                    {% if quote.labour_cost is not None %}
+                                        Labour: &#8377;{{ quote.labour_cost|floatformat:"2" }}
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <p class="request-card-desc mb-2">{{ quote.proposal|linebreaksbr }}</p>
+                        {% if quote.additional_notes %}
+                            <p class="small text-muted mb-3">
+                                <strong>Notes:</strong> {{ quote.additional_notes }}
+                            </p>
+                        {% endif %}
+
+                        <div class="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
+                            <a href="{% url 'workers:profile_detail' quote.worker_profile.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-grow-1">
+                                View Profile &amp; Portfolio
+                            </a>
+                            {% if quote.is_pending %}
+                                <form method="post" action="{% url 'services:quotation_update_status' quote.pk %}" onsubmit="return confirm('Accept this quotation? Other pending quotations for this request will be automatically rejected.');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="accept">
+                                    <button type="submit" class="btn btn-success btn-sm karmiq-subtle-btn">
+                                        Accept
+                                    </button>
+                                </form>
+                                <form method="post" action="{% url 'services:quotation_update_status' quote.pk %}" onsubmit="return confirm('Reject this quotation?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="reject">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm karmiq-subtle-btn">
+                                        Reject
+                                    </button>
+                                </form>
+                            {% endif %}
+                        </div>
+                    </article>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="portfolio-empty-state text-center">
+                <div class="icon-chip accent-slate mx-auto mb-2">
+                    <i class="bi bi-chat-left-quote"></i>
+                </div>
+                <p class="text-muted small mb-0">
+                    No quotations received yet. Workers can discover this request on Available Jobs.
+                </p>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
     </div>
 </section>
 

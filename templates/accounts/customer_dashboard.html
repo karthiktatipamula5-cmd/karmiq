@@ -115,16 +115,28 @@
             <div class="row row-cols-1 row-cols-md-3 g-3">
                 {% for req in recent_requests %}
                 <div class="col">
-                    <a href="{% url 'services:request_detail' req.pk %}" class="mini-info-card d-block h-100 text-decoration-none">
+                    <div class="mini-info-card h-100 d-flex flex-column">
                         <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
                             <span class="info-chip info-chip-xs">{{ req.get_profession_required_display }}</span>
                             <span class="request-status-pill {{ req.status_style }}">{{ req.get_status_display }}</span>
                         </div>
-                        <h3 class="mini-info-title text-truncate mb-1">{{ req.title }}</h3>
-                        <p class="mini-info-text mb-0">
+                        <h3 class="mini-info-title text-truncate mb-1">
+                            <a href="{% url 'services:request_detail' req.pk %}" class="text-decoration-none text-dark">{{ req.title }}</a>
+                        </h3>
+                        <p class="mini-info-text mb-3">
                             <i class="bi bi-geo-alt me-1"></i>{{ req.locality }}, {{ req.city }}
                         </p>
-                    </a>
+                        <div class="d-flex flex-wrap gap-2 mt-auto">
+                            <a href="{% url 'services:request_detail' req.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                Details
+                            </a>
+                            {% if req.quotations_count %}
+                                <a href="{% url 'services:compare_quotations' req.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                    Compare Quotations ({{ req.quotations_count }})
+                                </a>
+                            {% endif %}
+                        </div>
+                    </div>
                 </div>
                 {% endfor %}
             </div>
@@ -134,6 +146,242 @@
             </p>
             {% endif %}
         </div>
+
+        <!-- Received Quotations Section -->
+        <div class="dashboard-card mt-4" id="received-quotations">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-3">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-chat-left-quote text-primary me-2"></i>Received Quotations
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        {% if received_quotations %}
+                            You have <strong>{{ received_quotations|length }}</strong> quotation{{ received_quotations|length|pluralize }}
+                            ({{ pending_quotations_count }} pending review).
+                        {% else %}
+                            Quotations submitted by workers for your requests will appear here.
+                        {% endif %}
+                    </p>
+                </div>
+                <a href="{% url 'services:request_list' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+                    Manage Requests
+                </a>
+            </div>
+
+            {% if received_quotations %}
+            <div class="row row-cols-1 row-cols-lg-2 g-4">
+                {% for quote in received_quotations %}
+                <div class="col">
+                    <article class="quotation-card h-100 d-flex flex-column">
+                        <div class="d-flex align-items-start justify-content-between gap-3 mb-2">
+                            <div class="d-flex align-items-center gap-3 min-w-0">
+                                {% if quote.worker_profile.profile_picture %}
+                                    <img
+                                        src="{{ quote.worker_profile.profile_picture.url }}"
+                                        alt="{{ quote.worker_profile.full_name }}"
+                                        class="profile-avatar-sm flex-shrink-0"
+                                    >
+                                {% else %}
+                                    <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">
+                                        {{ quote.worker_profile.initials }}
+                                    </div>
+                                {% endif %}
+                                <div class="min-w-0">
+                                    <h3 class="worker-dir-name text-truncate mb-0">{{ quote.worker_profile.full_name }}</h3>
+                                    <div class="small text-primary fw-semibold">
+                                        {% if quote.worker_profile.profession %}
+                                            {{ quote.worker_profile.get_profession_display }}
+                                        {% else %}
+                                            Skilled Worker
+                                        {% endif %}
+                                        {% if quote.worker_profile.years_of_experience is not None %}
+                                            <span class="text-muted fw-normal">&bull; {{ quote.worker_profile.years_of_experience }} yr{{ quote.worker_profile.years_of_experience|pluralize }} exp</span>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                            <span class="request-status-pill {{ quote.status_style }} flex-shrink-0">
+                                {{ quote.get_status_display }}
+                            </span>
+                        </div>
+
+                        <div class="small text-muted mb-2">
+                            For:
+                            <a href="{% url 'services:request_detail' quote.service_request.pk %}" class="fw-semibold text-decoration-none">
+                                {{ quote.service_request.title }}
+                            </a>
+                        </div>
+
+                        <div class="quote-metrics-box mb-3">
+                            <div class="row g-2 small">
+                                <div class="col-6">
+                                    <div class="text-muted">Proposed Price</div>
+                                    <div class="quote-amount">&#8377;{{ quote.estimated_total_price|floatformat:"2" }}</div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="text-muted">Timeline</div>
+                                    <div class="fw-bold text-dark fs-6">
+                                        {{ quote.expected_completion_days }} day{{ quote.expected_completion_days|pluralize }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <p class="request-card-desc mb-3">{{ quote.proposal|truncatewords:24 }}</p>
+
+                        <div class="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
+                            <a href="{% url 'workers:profile_detail' quote.worker_profile.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-grow-1">
+                                View Profile &amp; Portfolio
+                            </a>
+                            <a href="{% url 'services:compare_quotations' quote.service_request.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                Compare
+                            </a>
+                            {% if quote.is_pending %}
+                                <form method="post" action="{% url 'services:quotation_update_status' quote.pk %}" onsubmit="return confirm('Accept this quotation? Other pending quotations for this request will be automatically rejected.');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="accept">
+                                    <input type="hidden" name="next" value="customer_dashboard">
+                                    <button type="submit" class="btn btn-success btn-sm karmiq-subtle-btn">
+                                        Accept
+                                    </button>
+                                </form>
+                                <form method="post" action="{% url 'services:quotation_update_status' quote.pk %}" onsubmit="return confirm('Reject this quotation?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="reject">
+                                    <input type="hidden" name="next" value="customer_dashboard">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm karmiq-subtle-btn">
+                                        Reject
+                                    </button>
+                                </form>
+                            {% endif %}
+                        </div>
+                    </article>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="portfolio-empty-state text-center">
+                <div class="icon-chip accent-slate mx-auto mb-2">
+                    <i class="bi bi-chat-left-quote"></i>
+                </div>
+                <p class="text-muted small mb-0">
+                    No quotations received yet. Post a service request to start receiving worker proposals.
+                </p>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- My Projects Summary -->
+        <div class="dashboard-card mt-4" id="my-projects">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-3">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-kanban text-primary me-2"></i>My Projects
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        You have <strong>{{ project_stats.active }}</strong> active project{{ project_stats.active|pluralize }}
+                        {% if project_stats.review %}
+                            (<strong class="text-warning">{{ project_stats.review }} ready for review</strong>)
+                        {% endif %}
+                        &bull; {{ project_stats.total }} total.
+                    </p>
+                </div>
+                <a href="{% url 'services:project_list' %}" class="btn btn-primary btn-karmiq-primary btn-sm flex-shrink-0">
+                    View All Projects
+                </a>
+            </div>
+            {% if recent_projects %}
+            <div class="row row-cols-1 row-cols-md-3 g-3">
+                {% for project in recent_projects %}
+                <div class="col">
+                    <a href="{% url 'services:project_detail' project.pk %}" class="mini-info-card d-block h-100 text-decoration-none">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <span class="request-status-pill {{ project.status_style }}">{{ project.get_status_display }}</span>
+                            <span class="small fw-bold text-primary">{{ project.progress_percentage }}%</span>
+                        </div>
+                        <h3 class="mini-info-title text-truncate mb-1">{{ project.title }}</h3>
+                        <p class="mini-info-text mb-2">Worker: {{ project.worker_profile.full_name }}</p>
+                        <div class="progress karmiq-progress" style="height: 6px;">
+                            <div class="progress-bar {% if project.is_completed %}bg-success{% else %}bg-primary{% endif %}" style="width: {{ project.progress_percentage }}%;"></div>
+                        </div>
+                    </a>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="small text-muted mb-0">
+                No active projects yet. When you accept a worker's quotation, a project will appear here automatically.
+            </p>
+            {% endif %}
+        </div>
+
+        {% if accepted_quotations %}
+        <!-- Accepted Quotations & Selected Worker Details -->
+        <div class="dashboard-card mt-4" id="accepted-quotations">
+            <div class="mb-3">
+                <h2 class="dashboard-card-title mb-1">
+                    <i class="bi bi-check-circle text-success me-2"></i>Accepted Quotations &amp; Selected Workers
+                </h2>
+                <p class="text-muted small mb-0">
+                    Your confirmed worker selections and accepted quotation details.
+                </p>
+            </div>
+            <div class="row row-cols-1 row-cols-lg-2 g-4">
+                {% for quote in accepted_quotations %}
+                <div class="col">
+                    <div class="quotation-card border-success h-100 d-flex flex-column">
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            {% if quote.worker_profile.profile_picture %}
+                                <img src="{{ quote.worker_profile.profile_picture.url }}" alt="{{ quote.worker_profile.full_name }}" class="profile-avatar-sm flex-shrink-0">
+                            {% else %}
+                                <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">{{ quote.worker_profile.initials }}</div>
+                            {% endif %}
+                            <div class="min-w-0 flex-grow-1">
+                                <h3 class="worker-dir-name text-truncate mb-0">{{ quote.worker_profile.full_name }}</h3>
+                                <div class="small text-primary fw-semibold">
+                                    {{ quote.worker_profile.get_profession_display|default:"Skilled Worker" }}
+                                    {% if quote.worker_profile.years_of_experience is not None %}
+                                        <span class="text-muted fw-normal">&bull; {{ quote.worker_profile.years_of_experience }} yr{{ quote.worker_profile.years_of_experience|pluralize }} exp</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            <span class="request-status-pill quote-accepted flex-shrink-0">Accepted</span>
+                        </div>
+                        <div class="small text-muted mb-2">
+                            Request: <a href="{% url 'services:request_detail' quote.service_request.pk %}" class="fw-semibold text-decoration-none">{{ quote.service_request.title }}</a>
+                            &bull; <strong class="text-dark">{{ quote.service_request.get_status_display }}</strong>
+                        </div>
+                        <div class="quote-metrics-box mb-3 small">
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <div class="text-muted">Accepted Price</div>
+                                    <div class="quote-amount text-success">&#8377;{{ quote.estimated_total_price|floatformat:"2" }}</div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="text-muted">Timeline</div>
+                                    <div class="fw-bold text-dark fs-6">{{ quote.expected_completion_days }} day{{ quote.expected_completion_days|pluralize }}</div>
+                                </div>
+                                <div class="col-12 pt-1 border-top text-muted">
+                                    <i class="bi bi-telephone me-1"></i>{{ quote.worker_profile.phone_number|default:"Not provided" }}
+                                    &nbsp;&bull;&nbsp;
+                                    <i class="bi bi-envelope me-1"></i>{{ quote.worker_profile.email|default:"Not provided" }}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mt-auto">
+                            <a href="{% url 'workers:profile_detail' quote.worker_profile.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm flex-grow-1">
+                                View Worker Profile
+                            </a>
+                            <a href="{% url 'workers:profile_detail' quote.worker_profile.pk %}#portfolio" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                Portfolio
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 </section>
 {% endblock %}

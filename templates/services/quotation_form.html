@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_edit %}Edit Quotation{% else %}Submit Quotation{% endif %} — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-9">
+                <!-- Header -->
+                <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                    <div>
+                        <span class="section-badge mb-2">
+                            <i class="bi bi-chat-left-quote me-1"></i>Worker Quotation
+                        </span>
+                        <h1 class="dashboard-title mb-1">
+                            {% if is_edit %}Edit Your Quotation{% else %}Submit Quotation{% endif %}
+                        </h1>
+                        <p class="text-muted small mb-0">
+                            Share a clear price estimate, realistic timeline, and work plan with the customer.
+                        </p>
+                    </div>
+                    <a href="{% url 'services:request_detail' service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+                        <i class="bi bi-arrow-left me-1"></i>Back to Job
+                    </a>
+                </div>
+
+                <!-- Target Request Summary -->
+                <div class="dashboard-card mb-4">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <span class="info-chip info-chip-xs">
+                            <i class="bi bi-briefcase me-1"></i>{{ service_request.get_profession_required_display }}
+                        </span>
+                        <span class="request-status-pill {{ service_request.status_style }}">
+                            {{ service_request.get_status_display }}
+                        </span>
+                    </div>
+                    <h2 class="dashboard-card-title mb-1">{{ service_request.title }}</h2>
+                    <div class="d-flex flex-wrap gap-3 small text-muted mb-2">
+                        <span><i class="bi bi-geo-alt text-primary me-1"></i>{{ service_request.locality }}, {{ service_request.city }}</span>
+                        <span><i class="bi bi-calendar-event text-primary me-1"></i>Preferred date: {{ service_request.preferred_completion_date|date:"M d, Y" }}</span>
+                        {% if service_request.estimated_budget %}
+                            <span><i class="bi bi-currency-rupee text-primary me-1"></i>Customer budget: &#8377;{{ service_request.estimated_budget|floatformat:"0" }}</span>
+                        {% endif %}
+                    </div>
+                    <p class="small text-muted mb-0">{{ service_request.description|truncatewords:32 }}</p>
+                </div>
+
+                {% if form.non_field_errors %}
+                <div class="alert alert-danger karmiq-alert mb-4" role="alert">
+                    {% for error in form.non_field_errors %}
+                        <div>{{ error }}</div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <!-- Quotation Form -->
+                <form method="post" novalidate class="dashboard-card">
+                    {% csrf_token %}
+
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-cash-coin text-primary me-2"></i>Pricing &amp; Timeline
+                    </h2>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label for="{{ form.estimated_total_price.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.estimated_total_price.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.estimated_total_price }}
+                            </div>
+                            {% for error in form.estimated_total_price.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="{{ form.expected_completion_days.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.expected_completion_days.label }}
+                            </label>
+                            {{ form.expected_completion_days }}
+                            {% for error in form.expected_completion_days.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="{{ form.material_cost.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.material_cost.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.material_cost }}
+                            </div>
+                            {% for error in form.material_cost.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="{{ form.labour_cost.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.labour_cost.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.labour_cost }}
+                            </div>
+                            {% for error in form.labour_cost.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4 border-subtle">
+
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-file-earmark-text text-primary me-2"></i>Proposal Details
+                    </h2>
+
+                    <div class="mb-3">
+                        <label for="{{ form.proposal.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.proposal.label }}
+                        </label>
+                        {{ form.proposal }}
+                        {% for error in form.proposal.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="{{ form.additional_notes.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.additional_notes.label }}
+                        </label>
+                        {{ form.additional_notes }}
+                        {% for error in form.additional_notes.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 justify-content-end pt-2">
+                        <a href="{% if is_edit %}{% url 'services:my_quotations' %}{% else %}{% url 'services:request_detail' service_request.pk %}{% endif %}" class="btn btn-outline-secondary karmiq-subtle-btn">
+                            Cancel
+                        </a>
+                        <button type="submit" class="btn btn-primary btn-karmiq-primary">
+                            {% if is_edit %}
+                                <i class="bi bi-check2 me-1"></i>Save Changes
+                            {% else %}
+                                <i class="bi bi-send me-1"></i>Submit Quotation
+                            {% endif %}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

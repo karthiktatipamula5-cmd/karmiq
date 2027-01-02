@@ -1,0 +1,359 @@
+{% extends "base.html" %}
+
+{% block title %}{{ project.title }} — Project Tracking — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <!-- Breadcrumb -->
+        <nav aria-label="breadcrumb" class="mb-3">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="{% url 'services:home' %}" class="text-decoration-none">Home</a></li>
+                <li class="breadcrumb-item"><a href="{% url 'services:project_list' %}" class="text-decoration-none">My Projects</a></li>
+                <li class="breadcrumb-item active" aria-current="page">{{ project.title }}</li>
+            </ol>
+        </nav>
+
+        <!-- Header Card -->
+        <div class="dashboard-card mb-4">
+            <div class="d-flex flex-column flex-lg-row align-items-lg-start justify-content-between gap-3 mb-4">
+                <div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <span class="info-chip info-chip-xs">
+                            <i class="bi bi-briefcase me-1"></i>{{ project.service_request.get_profession_required_display }}
+                        </span>
+                        <span class="request-status-pill {{ project.status_style }}">
+                            {{ project.get_status_display }}
+                        </span>
+                        {% if project.customer_confirmed %}
+                            <span class="request-status-pill proj-completed">
+                                <i class="bi bi-patch-check-fill me-1"></i>Customer Confirmed
+                            </span>
+                        {% endif %}
+                    </div>
+                    <h1 class="dashboard-title mb-2">{{ project.title }}</h1>
+                    <div class="d-flex flex-wrap gap-3 small text-muted">
+                        <span><i class="bi bi-geo-alt text-primary me-1"></i>{{ project.service_request.locality }}, {{ project.service_request.city }}</span>
+                        {% if project.start_date %}
+                            <span><i class="bi bi-play-circle text-primary me-1"></i>Started: {{ project.start_date|date:"M d, Y" }}</span>
+                        {% endif %}
+                        <span><i class="bi bi-calendar-check text-primary me-1"></i>Expected completion: {{ project.expected_completion_date|date:"M d, Y" }}</span>
+                    </div>
+                </div>
+
+                <!-- Role Actions -->
+                <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                    {% if is_worker_owner %}
+                        {% if project.can_worker_start %}
+                            <form method="post" action="{% url 'services:project_start' project.pk %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                    <i class="bi bi-play-fill me-1"></i>Start Project
+                                </button>
+                            </form>
+                        {% endif %}
+                        {% if project.can_worker_update %}
+                            <a href="{% url 'services:project_add_update' project.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                                <i class="bi bi-plus-lg me-1"></i>Update Progress
+                            </a>
+                        {% endif %}
+                        {% if project.can_mark_ready_for_review %}
+                            <form method="post" action="{% url 'services:project_mark_ready_for_review' project.pk %}" onsubmit="return confirm('Mark this project as Ready for Review? The customer will be notified.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-warning btn-sm karmiq-subtle-btn text-dark">
+                                    <i class="bi bi-eye me-1"></i>Mark Ready for Review
+                                </button>
+                            </form>
+                        {% endif %}
+                    {% elif is_customer_owner and project.can_customer_confirm %}
+                        <button
+                            type="button"
+                            class="btn btn-success btn-sm karmiq-subtle-btn"
+                            data-bs-toggle="modal"
+                            data-bs-target="#confirmCompletionModal"
+                        >
+                            <i class="bi bi-check2-circle me-1"></i>Confirm Completion
+                        </button>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Overall Progress Bar -->
+            <div class="completion-box">
+                <div class="d-flex justify-content-between align-items-center small mb-2">
+                    <span class="fw-semibold text-dark">Overall Project Progress</span>
+                    <span class="fw-bold text-primary">{{ project.progress_percentage }}%</span>
+                </div>
+                <div class="progress karmiq-progress" style="height: 12px;" role="progressbar" aria-valuenow="{{ project.progress_percentage }}" aria-valuemin="0" aria-valuemax="100">
+                    <div
+                        class="progress-bar {% if project.is_completed %}bg-success{% else %}bg-primary{% endif %}"
+                        style="width: {{ project.progress_percentage }}%;"
+                    ></div>
+                </div>
+                {% if is_customer_owner and project.can_customer_confirm %}
+                    <div class="small text-warning fw-semibold mt-2">
+                        <i class="bi bi-info-circle me-1"></i>
+                        The worker has marked this project Ready for Review. Review the progress updates below and click <strong>Confirm Completion</strong> once satisfied.
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <!-- Left Main Column: Timeline & Progress History -->
+            <div class="col-lg-8">
+                <!-- Project Timeline -->
+                <div class="dashboard-card mb-4">
+                    <h2 class="dashboard-card-title mb-4">
+                        <i class="bi bi-clock-history text-primary me-2"></i>Project Timeline
+                    </h2>
+                    <ol class="karmiq-timeline list-unstyled mb-0">
+                        {% for event in timeline %}
+                        <li class="timeline-item">
+                            <span class="timeline-marker tone-{{ event.tone }}">
+                                <i class="bi {{ event.icon }}"></i>
+                            </span>
+                            <div class="timeline-content">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <h3 class="timeline-title mb-0">{{ event.title }}</h3>
+                                    <span class="small text-muted">{{ event.timestamp|date:"M d, Y, g:i A" }}</span>
+                                </div>
+                                <p class="small text-muted mb-0 mt-1">{{ event.detail }}</p>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                </div>
+
+                <!-- Progress History -->
+                <div class="dashboard-card">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+                        <h2 class="dashboard-card-title mb-0">
+                            <i class="bi bi-journal-check text-primary me-2"></i>Progress History
+                        </h2>
+                        {% if is_worker_owner and project.can_worker_update %}
+                            <a href="{% url 'services:project_add_update' project.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                <i class="bi bi-plus-lg me-1"></i>Add Update
+                            </a>
+                        {% endif %}
+                    </div>
+
+                    {% if updates %}
+                    <div class="d-flex flex-column gap-3">
+                        {% for upd in updates %}
+                        <article class="update-history-card">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span class="badge rounded-pill text-bg-primary">{{ upd.progress_percentage }}%</span>
+                                    <span class="request-status-pill proj-in-progress">
+                                        {{ upd.get_status_at_update_display }}
+                                    </span>
+                                </div>
+                                <span class="small text-muted">
+                                    <i class="bi bi-calendar3 me-1"></i>{{ upd.update_date|date:"M d, Y" }}
+                                </span>
+                            </div>
+                            <h3 class="mini-info-title mb-1">{{ upd.work_completed }}</h3>
+                            <p class="small text-muted mb-0">{{ upd.current_work_description|linebreaksbr }}</p>
+
+                            {% if upd.images.all %}
+                            <div class="row row-cols-2 row-cols-md-4 g-2 mt-3">
+                                {% for img in upd.images.all %}
+                                <div class="col">
+                                    <button
+                                        type="button"
+                                        class="gallery-tile-btn w-100 p-0 border-0 bg-transparent"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#projectLightboxModal"
+                                        data-image-src="{{ img.image.url }}"
+                                        data-image-caption="{{ upd.work_completed }} ({{ upd.update_date|date:'M d, Y' }})"
+                                    >
+                                        <img src="{{ img.image.url }}" alt="{{ upd.work_completed }}" class="portfolio-gallery-img">
+                                    </button>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </article>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="portfolio-empty-state text-center">
+                        <div class="icon-chip accent-slate mx-auto mb-2">
+                            <i class="bi bi-journal-text"></i>
+                        </div>
+                        <p class="text-muted small mb-0">
+                            {% if is_worker_owner %}
+                                No progress updates logged yet. Click <strong>Start Project</strong> or <strong>Update Progress</strong> to keep the customer informed.
+                            {% else %}
+                                The worker has not posted any progress updates yet.
+                            {% endif %}
+                        </p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Right Sidebar -->
+            <div class="col-lg-4">
+                <!-- People & Contact -->
+                <div class="dashboard-card mb-4">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-people text-primary me-2"></i>
+                        {% if is_worker_owner %}Customer Details{% else %}Selected Worker{% endif %}
+                    </h2>
+                    {% if is_worker_owner %}
+                        <dl class="mb-0 small">
+                            <div class="profile-detail-row">
+                                <dt class="text-muted">Customer Name</dt>
+                                <dd class="fw-semibold text-dark mb-0">{{ project.customer.profile.full_name|default:project.customer.email }}</dd>
+                            </div>
+                            <div class="profile-detail-row">
+                                <dt class="text-muted">Phone Number</dt>
+                                <dd class="fw-medium text-dark mb-0">{{ project.customer.profile.phone_number|default:"Not provided" }}</dd>
+                            </div>
+                            <div class="profile-detail-row">
+                                <dt class="text-muted">Email</dt>
+                                <dd class="fw-medium text-dark mb-0 text-break">{{ project.customer.email }}</dd>
+                            </div>
+                            <div class="profile-detail-row border-0 pb-0">
+                                <dt class="text-muted">Work Address</dt>
+                                <dd class="text-dark mb-0">{{ project.service_request.full_address|linebreaksbr }}</dd>
+                            </div>
+                        </dl>
+                    {% else %}
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            {% if project.worker_profile.profile_picture %}
+                                <img src="{{ project.worker_profile.profile_picture.url }}" alt="{{ project.worker_profile.full_name }}" class="profile-avatar-sm flex-shrink-0">
+                            {% else %}
+                                <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">{{ project.worker_profile.initials }}</div>
+                            {% endif %}
+                            <div class="min-w-0">
+                                <div class="fw-bold text-dark text-truncate">{{ project.worker_profile.full_name }}</div>
+                                <div class="small text-primary fw-semibold">{{ project.worker_profile.get_profession_display|default:"Skilled Worker" }}</div>
+                            </div>
+                        </div>
+                        <dl class="mb-3 small">
+                            <div class="profile-detail-row">
+                                <dt class="text-muted">Phone Number</dt>
+                                <dd class="fw-medium text-dark mb-0">{{ project.worker_profile.phone_number|default:"Not provided" }}</dd>
+                            </div>
+                            <div class="profile-detail-row border-0 pb-0">
+                                <dt class="text-muted">Email</dt>
+                                <dd class="fw-medium text-dark mb-0 text-break">{{ project.worker_profile.email }}</dd>
+                            </div>
+                        </dl>
+                        <a href="{% url 'workers:profile_detail' project.worker_profile.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm w-100">
+                            View Worker Profile
+                        </a>
+                    {% endif %}
+                </div>
+
+                <!-- Accepted Quotation Details -->
+                <div class="dashboard-card mb-4">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-receipt text-primary me-2"></i>Accepted Quotation
+                    </h2>
+                    <dl class="mb-0 small">
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Agreed Total Price</dt>
+                            <dd class="quote-amount text-success mb-0">&#8377;{{ project.accepted_quotation.estimated_total_price|floatformat:"2" }}</dd>
+                        </div>
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Completion Timeline</dt>
+                            <dd class="fw-medium text-dark mb-0">{{ project.accepted_quotation.expected_completion_days }} day{{ project.accepted_quotation.expected_completion_days|pluralize }}</dd>
+                        </div>
+                        {% if project.accepted_quotation.material_cost is not None %}
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Material Cost</dt>
+                            <dd class="fw-medium text-dark mb-0">&#8377;{{ project.accepted_quotation.material_cost|floatformat:"2" }}</dd>
+                        </div>
+                        {% endif %}
+                        {% if project.accepted_quotation.labour_cost is not None %}
+                        <div class="profile-detail-row">
+                            <dt class="text-muted">Labour Cost</dt>
+                            <dd class="fw-medium text-dark mb-0">&#8377;{{ project.accepted_quotation.labour_cost|floatformat:"2" }}</dd>
+                        </div>
+                        {% endif %}
+                        <div class="profile-detail-row border-0 pb-0">
+                            <dt class="text-muted">Proposal</dt>
+                            <dd class="text-muted mb-0">{{ project.accepted_quotation.proposal|linebreaksbr }}</dd>
+                        </div>
+                    </dl>
+                </div>
+
+                <!-- Customer Requirements -->
+                <div class="dashboard-card">
+                    <h2 class="dashboard-card-title mb-2">
+                        <i class="bi bi-card-text text-primary me-2"></i>Requirements
+                    </h2>
+                    <p class="small text-muted mb-3">{{ project.service_request.description|truncatewords:40 }}</p>
+                    <a href="{% url 'services:request_detail' project.service_request.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn w-100">
+                        View Original Request
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Customer Completion Confirmation Modal -->
+{% if is_customer_owner and project.can_customer_confirm %}
+<div class="modal fade" id="confirmCompletionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header border-bottom">
+                <h2 class="modal-title fs-5 fw-bold mb-0">Confirm Project Completion?</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted mb-0">
+                    Confirm that <strong>{{ project.worker_profile.full_name }}</strong> has satisfactorily completed
+                    <strong>"{{ project.title }}"</strong>. This will mark both the project and original service request as Completed.
+                </p>
+            </div>
+            <div class="modal-footer border-top">
+                <button type="button" class="btn btn-outline-secondary karmiq-subtle-btn" data-bs-dismiss="modal">
+                    Cancel
+                </button>
+                <form method="post" action="{% url 'services:project_confirm_completion' project.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-success karmiq-subtle-btn">
+                        Yes, Confirm Completion
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Progress Photo Lightbox Modal -->
+<div class="modal fade" id="projectLightboxModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header border-bottom">
+                <h2 class="modal-title fs-6 fw-semibold mb-0" id="projectLightboxCaption">Progress Photo</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-2 bg-light text-center">
+                <img src="" alt="" id="projectLightboxImage" class="img-fluid rounded-2">
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const modalEl = document.getElementById('projectLightboxModal');
+    if (!modalEl) return;
+    modalEl.addEventListener('show.bs.modal', (event) => {
+        const trigger = event.relatedTarget;
+        if (!trigger) return;
+        document.getElementById('projectLightboxImage').src = trigger.getAttribute('data-image-src') || '';
+        document.getElementById('projectLightboxImage').alt = trigger.getAttribute('data-image-caption') || '';
+        document.getElementById('projectLightboxCaption').textContent = trigger.getAttribute('data-image-caption') || '';
+    });
+});
+</script>
+{% endblock %}

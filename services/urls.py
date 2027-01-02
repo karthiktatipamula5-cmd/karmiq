@@ -10,6 +10,7 @@ urlpatterns = [
     path('requests/', views.customer_requests, name='request_list'),
     path('requests/new/', views.request_create, name='request_create'),
     path('requests/<int:pk>/', views.request_detail, name='request_detail'),
+    path('requests/<int:pk>/compare/', views.compare_quotations, name='compare_quotations'),
     path('requests/<int:pk>/edit/', views.request_edit, name='request_edit'),
     path('requests/<int:pk>/delete/', views.request_delete, name='request_delete'),
     path(
@@ -19,4 +20,29 @@ urlpatterns = [
     ),
     # Worker Job Discovery
     path('jobs/', views.available_jobs, name='available_jobs'),
+    # Worker Quotation Management
+    path('jobs/<int:request_pk>/quote/', views.quotation_create, name='quotation_create'),
+    path('quotations/', views.my_quotations, name='my_quotations'),
+    path('quotations/<int:pk>/edit/', views.quotation_edit, name='quotation_edit'),
+    path('quotations/<int:pk>/withdraw/', views.quotation_withdraw, name='quotation_withdraw'),
+    path(
+        'quotations/<int:pk>/status/',
+        views.quotation_update_status,
+        name='quotation_update_status',
+    ),
+    # Project Tracking System
+    path('projects/', views.project_list, name='project_list'),
+    path('projects/<int:pk>/', views.project_detail, name='project_detail'),
+    path('projects/<int:pk>/start/', views.project_start, name='project_start'),
+    path('projects/<int:pk>/update/', views.project_add_update, name='project_add_update'),
+    path(
+        'projects/<int:pk>/ready-for-review/',
+        views.project_mark_ready_for_review,
+        name='project_mark_ready_for_review',
+    ),
+    path(
+        'projects/<int:pk>/confirm-completion/',
+        views.project_confirm_completion,
+        name='project_confirm_completion',
+    ),
 ]

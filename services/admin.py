@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from .models import ServiceRequest, ServiceRequestImage
+from .models import (
+    Project,
+    ProjectUpdate,
+    ProjectUpdateImage,
+    Quotation,
+    ServiceRequest,
+    ServiceRequestImage,
+)
 
 
 class ServiceRequestImageInline(admin.TabularInline):
@@ -27,3 +34,54 @@ class ServiceRequestAdmin(admin.ModelAdmin):
     search_fields = ('title', 'description', 'city', 'locality', 'customer__email')
     readonly_fields = ('created_at', 'updated_at')
     inlines = [ServiceRequestImageInline]
+
+
+@admin.register(Quotation)
+class QuotationAdmin(admin.ModelAdmin):
+    list_display = (
+        'service_request',
+        'worker_profile',
+        'estimated_total_price',
+        'expected_completion_days',
+        'status',
+        'created_at',
+    )
+    list_filter = ('status', 'created_at')
+    search_fields = (
+        'service_request__title',
+        'worker_profile__user__profile__full_name',
+        'worker__email',
+        'proposal',
+    )
+    readonly_fields = ('created_at', 'updated_at')
+
+
+class ProjectUpdateImageInline(admin.TabularInline):
+    model = ProjectUpdateImage
+    extra = 1
+    fields = ('image', 'caption', 'uploaded_at')
+    readonly_fields = ('uploaded_at',)
+
+
+@admin.register(Project)
+class ProjectAdmin(admin.ModelAdmin):
+    list_display = (
+        'title',
+        'customer',
+        'worker_profile',
+        'status',
+        'progress_percentage',
+        'expected_completion_date',
+        'customer_confirmed',
+    )
+    list_filter = ('status', 'customer_confirmed', 'expected_completion_date')
+    search_fields = ('title', 'customer__email', 'worker__email')
+    readonly_fields = ('created_at', 'updated_at', 'started_at', 'ready_for_review_at', 'completed_at')
+
+
+@admin.register(ProjectUpdate)
+class ProjectUpdateAdmin(admin.ModelAdmin):
+    list_display = ('project', 'author', 'progress_percentage', 'status_at_update', 'update_date')
+    list_filter = ('status_at_update', 'update_date')
+    search_fields = ('project__title', 'work_completed', 'current_work_description')
+    inlines = [ProjectUpdateImageInline]

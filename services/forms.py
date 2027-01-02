@@ -8,7 +8,14 @@ from django.utils import timezone
 from workers.forms import MAX_ADDITIONAL_IMAGES, MultipleFileField, validate_image_file
 from workers.models import WorkerProfile
 
-from .models import ServiceRequest, ServiceRequestImage
+from .models import (
+    Project,
+    ProjectUpdate,
+    ProjectUpdateImage,
+    Quotation,
+    ServiceRequest,
+    ServiceRequestImage,
+)
 
 MAX_BUDGET = Decimal('10000000.00')
 
@@ -189,3 +196,277 @@ class AvailableJobsFilterForm(forms.Form):
             'autocomplete': 'off',
         }),
     )
+
+
+class QuotationForm(forms.ModelForm):
+    """Form for workers to submit or edit a quotation for a ServiceRequest."""
+
+    class Meta:
+        model = Quotation
+        fields = [
+            'estimated_total_price',
+            'expected_completion_days',
+            'proposal',
+            'material_cost',
+            'labour_cost',
+            'additional_notes',
+        ]
+        labels = {
+            'estimated_total_price': 'Estimated Total Price',
+            'expected_completion_days': 'Expected Completion Time (Days)',
+            'proposal': 'Work Description / Proposal',
+            'material_cost': 'Material Cost (Optional)',
+            'labour_cost': 'Labour Cost (Optional)',
+            'additional_notes': 'Additional Notes (Optional)',
+        }
+        widgets = {
+            'estimated_total_price': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g., 3500',
+                'min': '1',
+                'step': '0.01',
+            }),
+            'expected_completion_days': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g., 3',
+                'min': '1',
+                'max': '365',
+            }),
+            'proposal': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 4,
+                'placeholder': 'Explain how you will complete the job, approach, and quality details...',
+            }),
+            'material_cost': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g., 1500',
+                'min': '0',
+                'step': '0.01',
+            }),
+            'labour_cost': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g., 2000',
+                'min': '0',
+                'step': '0.01',
+            }),
+            'additional_notes': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Warranty, availability window, or anything else the customer should know...',
+            }),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['material_cost'].required = False
+        self.fields['labour_cost'].required = False
+        self.fields['additional_notes'].required = False
+
+    def clean_estimated_total_price(self):
+        price = self.cleaned_data['estimated_total_price']
+        if price is None or price <= 0:
+            raise ValidationError('Estimated total price must be greater than zero.')
+        if price > MAX_BUDGET:
+            raise ValidationError('Please enter a realistic quotation price.')
+        return price
+
+    def clean_expected_completion_days(self):
+        days = self.cleaned_data['expected_completion_days']
+        if days is None or days < 1:
+            raise ValidationError('Expected completion time must be at least 1 day.')
+        if days > 365:
+            raise ValidationError('Expected completion time cannot exceed 365 days.')
+        return days
+
+    def clean_proposal(self):
+        proposal = self.cleaned_data['proposal'].strip()
+        if len(proposal) < 15:
+            raise ValidationError('Please write a clear proposal (at least 15 characters).')
+        return proposal
+
+    def clean_material_cost(self):
+        cost = self.cleaned_data.get('material_cost')
+        if cost is not None:
+            if cost < 0:
+                raise ValidationError('Material cost cannot be negative.')
+            if cost > MAX_BUDGET:
+                raise ValidationError('Please enter a realistic material cost.')
+        return cost
+
+    def clean_labour_cost(self):
+        cost = self.cleaned_data.get('labour_cost')
+        if cost is not None:
+            if cost < 0:
+                raise ValidationError('Labour cost cannot be negative.')
+            if cost > MAX_BUDGET:
+                raise ValidationError('Please enter a realistic labour cost.')
+        return cost
+
+    def clean_additional_notes(self):
+        return self.cleaned_data.get('additional_notes', '').strip()
+
+    def clean(self):
+        cleaned = super().clean()
+        total = cleaned.get('estimated_total_price')
+        material = cleaned.get('material_cost')
+        labour = cleaned.get('labour_cost')
+
+        if total is not None and material is not None and labour is not None:
+            if material + labour > total:
+                raise ValidationError(
+                    'Material cost plus labour cost cannot exceed the estimated total price.'
+                )
+        return cleaned
+
+
+class ProjectUpdateForm(forms.ModelForm):
+    """Form for the assigned worker to log historical progress updates with photos."""
+
+    status = forms.ChoiceField(
+        label='Project Status',
+        required=True,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    progress_images = MultipleFileField(
+        label='Progress Photographs',
+        required=False,
+    )
+
+    class Meta:
+        model = ProjectUpdate
+        fields = [
+            'progress_percentage',
+            'work_completed',
+            'current_work_description',
+            'update_date',
+        ]
+        labels = {
+            'progress_percentage': 'Progress Percentage (0–100)',
+            'work_completed': 'Work Completed',
+            'current_work_description': 'Current Work Description',
+            'update_date': 'Update Date',
+        }
+        widgets = {
+            'progress_percentage': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'min': 0,
+                'max': 100,
+                'placeholder': 'e.g., 50',
+            }),
+            'work_completed': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'e.g., Completed wiring in bedroom and kitchen',
+            }),
+            'current_work_description': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 4,
+                'placeholder': 'Share what was completed today and what happens next...',
+            }),
+            'update_date': forms.DateInput(attrs={
+                'class': 'form-control',
+                'type': 'date',
+            }),
+        }
+
+    def __init__(self, *args, project=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.project = project
+        if project is not None:
+            choices = project.allowed_worker_status_choices
+            self.fields['status'].choices = choices
+            if not self.is_bound:
+                self.fields['progress_percentage'].initial = project.progress_percentage
+                self.fields['update_date'].initial = timezone.localdate()
+                allowed_keys = [key for key, _ in choices]
+                if Project.Status.IN_PROGRESS in allowed_keys:
+                    self.fields['status'].initial = Project.Status.IN_PROGRESS
+                elif allowed_keys:
+                    self.fields['status'].initial = allowed_keys[0]
+
+    def clean_progress_percentage(self):
+        pct = self.cleaned_data['progress_percentage']
+        if pct is None or not (0 <= pct <= 100):
+            raise ValidationError('Progress percentage must be between 0 and 100.')
+        return pct
+
+    def clean_work_completed(self):
+        text = ' '.join(self.cleaned_data['work_completed'].split())
+        if len(text) < 5:
+            raise ValidationError('Please describe the work completed (at least 5 characters).')
+        return text
+
+    def clean_current_work_description(self):
+        text = self.cleaned_data['current_work_description'].strip()
+        if len(text) < 10:
+            raise ValidationError('Please add more detail about the current work (at least 10 characters).')
+        return text
+
+    def clean_update_date(self):
+        update_date = self.cleaned_data['update_date']
+        if update_date and update_date > timezone.localdate():
+            raise ValidationError('Update date cannot be in the future.')
+        return update_date
+
+    def clean_status(self):
+        next_status = self.cleaned_data['status']
+        if self.project is None or not self.project.can_worker_transition_to(next_status):
+            raise ValidationError('This status transition is not allowed for the current project state.')
+        return next_status
+
+    def clean_progress_images(self):
+        files = self.cleaned_data.get('progress_images', [])
+        if len(files) > MAX_ADDITIONAL_IMAGES:
+            raise ValidationError(f'You can upload up to {MAX_ADDITIONAL_IMAGES} progress images at once.')
+        for file_obj in files:
+            validate_image_file(file_obj, label=f'Image "{file_obj.name}"')
+        return files
+
+    def save(self, author=None, commit=True):
+        update_obj = super().save(commit=False)
+        next_status = self.cleaned_data['status']
+        update_obj.project = self.project
+        update_obj.author = author
+        update_obj.status_at_update = next_status
+        uploaded_images = self.cleaned_data.get('progress_images', [])
+
+        if commit:
+            with transaction.atomic():
+                update_obj.save()
+                for image_file in uploaded_images:
+                    ProjectUpdateImage.objects.create(
+                        project_update=update_obj,
+                        image=image_file,
+                    )
+
+                now = timezone.now()
+                self.project.status = next_status
+                self.project.progress_percentage = update_obj.progress_percentage
+
+                if next_status in (Project.Status.STARTED, Project.Status.IN_PROGRESS):
+                    if self.project.start_date is None:
+                        self.project.start_date = update_obj.update_date
+                    if self.project.started_at is None:
+                        self.project.started_at = now
+                    if self.project.service_request.status == ServiceRequest.Status.WORKER_SELECTED:
+                        self.project.service_request.status = ServiceRequest.Status.IN_PROGRESS
+                        self.project.service_request.save(update_fields=['status', 'updated_at'])
+
+                if next_status == Project.Status.READY_FOR_REVIEW:
+                    if self.project.started_at is None:
+                        self.project.started_at = now
+                    if self.project.start_date is None:
+                        self.project.start_date = update_obj.update_date
+                    self.project.ready_for_review_at = now
+                    self.project.progress_percentage = 100
+                    update_obj.progress_percentage = 100
+                    update_obj.save(update_fields=['progress_percentage'])
+
+                self.project.save(update_fields=[
+                    'status',
+                    'progress_percentage',
+                    'start_date',
+                    'started_at',
+                    'ready_for_review_at',
+                    'updated_at',
+                ])
+        return update_obj

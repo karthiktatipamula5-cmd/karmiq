@@ -113,6 +113,11 @@
                         <a href="{% url 'services:request_detail' req.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-grow-1">
                             View Details
                         </a>
+                        {% if req.quotations_count %}
+                            <a href="{% url 'services:compare_quotations' req.pk %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                                Compare ({{ req.quotations_count }})
+                            </a>
+                        {% endif %}
                         {% if req.can_edit %}
                             <a href="{% url 'services:request_edit' req.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
                                 Edit

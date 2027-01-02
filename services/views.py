@@ -1,18 +1,34 @@
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
 from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import customer_required, get_dashboard_url_for_user, worker_required
-from accounts.models import UserProfile
+from accounts.models import Notification, UserProfile
 from workers.models import WorkerProfile
 
-from .forms import AvailableJobsFilterForm, ServiceRequestForm
-from .models import ServiceRequest, ServiceRequestImage
+from .forms import (
+    AvailableJobsFilterForm,
+    ProjectUpdateForm,
+    QuotationForm,
+    ServiceRequestForm,
+)
+from .models import (
+    Project,
+    ProjectUpdate,
+    Quotation,
+    ServiceRequest,
+    ServiceRequestImage,
+)
 
 JOBS_PER_PAGE = 9
 
@@ -133,6 +149,45 @@ def _check_request_owner(request, service_request):
     return None
 
 
+def _check_quotation_owner(request, quotation):
+    """Ensure only the owning worker can edit/withdraw their quotation."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path(), reverse('accounts:login'))
+
+    account_profile = getattr(request.user, 'profile', None)
+    if account_profile is None or account_profile.account_type != UserProfile.AccountType.WORKER:
+        return _forbidden_response(
+            request,
+            'Only workers can manage their own quotations.',
+            required_role_label='Worker (Quotation Owner)',
+        )
+
+    if quotation.worker_id != request.user.id:
+        return _forbidden_response(
+            request,
+            'You can only manage your own quotations.',
+            required_role_label='Worker (Quotation Owner)',
+        )
+
+    return None
+
+
+def _sync_request_status_after_quotation_change(service_request):
+    """Keep ServiceRequest status in sync when quotations are submitted or withdrawn."""
+    has_non_withdrawn = service_request.quotations.exclude(
+        status=Quotation.Status.WITHDRAWN
+    ).exists()
+    if service_request.status == ServiceRequest.Status.OPEN and has_non_withdrawn:
+        service_request.status = ServiceRequest.Status.QUOTATIONS_RECEIVED
+        service_request.save(update_fields=['status', 'updated_at'])
+    elif (
+        service_request.status == ServiceRequest.Status.QUOTATIONS_RECEIVED
+        and not has_non_withdrawn
+    ):
+        service_request.status = ServiceRequest.Status.OPEN
+        service_request.save(update_fields=['status', 'updated_at'])
+
+
 def home(request):
     """Render the main KARMIQ homepage."""
     context = {
@@ -145,7 +200,9 @@ def home(request):
 @customer_required
 def customer_requests(request):
     """Customer Request Dashboard displaying all own service requests and stats."""
-    all_requests = ServiceRequest.objects.filter(customer=request.user).prefetch_related('images')
+    all_requests = ServiceRequest.objects.filter(customer=request.user).prefetch_related(
+        'images', 'quotations'
+    )
     status_filter = request.GET.get('status', '').strip()
     valid_statuses = {choice for choice, _ in ServiceRequest.Status.choices}
 
@@ -219,6 +276,18 @@ def request_detail(request, pk):
         and service_request.selected_worker is not None
         and service_request.selected_worker.user_id == request.user.id
     )
+    my_quotation = None
+    if is_worker:
+        my_quotation = (
+            Quotation.objects.filter(service_request=service_request, worker=request.user)
+            .exclude(status=Quotation.Status.WITHDRAWN)
+            .first()
+        )
+        if my_quotation is None:
+            my_quotation = Quotation.objects.filter(
+                service_request=service_request,
+                worker=request.user,
+            ).first()
 
     # Customers may only view their own requests.
     if not is_owner and not is_worker:
@@ -228,8 +297,13 @@ def request_detail(request, pk):
             required_role_label='Request Owner or Worker',
         )
 
-    # Workers may only view requests open for quotation (or assigned to them).
-    if is_worker and not is_assigned_worker and not service_request.is_available_for_quotation:
+    # Workers may view requests open for quotation, assigned to them, or where they quoted.
+    if (
+        is_worker
+        and not is_assigned_worker
+        and not service_request.is_available_for_quotation
+        and my_quotation is None
+    ):
         return _forbidden_response(
             request,
             'This service request is no longer available for workers.',
@@ -239,12 +313,35 @@ def request_detail(request, pk):
     # Only the owning customer or the assigned worker sees the exact street address.
     can_view_full_address = is_owner or is_assigned_worker
 
+    # Owning customer sees all non-withdrawn quotations for this request.
+    received_quotations = None
+    if is_owner:
+        received_quotations = (
+            service_request.quotations.exclude(status=Quotation.Status.WITHDRAWN)
+            .select_related('worker', 'worker_profile', 'worker_profile__user', 'worker_profile__user__profile')
+            .order_by('-created_at')
+        )
+
+    has_active_quotation = (
+        my_quotation is not None and my_quotation.status in Quotation.ACTIVE_STATUSES
+    )
+    can_submit_quotation = (
+        is_worker
+        and not is_owner
+        and service_request.is_available_for_quotation
+        and not has_active_quotation
+    )
+
     context = {
         'service_request': service_request,
         'reference_images': service_request.images.all(),
         'is_owner': is_owner,
         'is_worker': is_worker,
         'can_view_full_address': can_view_full_address,
+        'received_quotations': received_quotations,
+        'my_quotation': my_quotation,
+        'has_active_quotation': has_active_quotation,
+        'can_submit_quotation': can_submit_quotation,
     }
     return render(request, 'services/request_detail.html', context)
 
@@ -388,6 +485,16 @@ def available_jobs(request):
     paginator = Paginator(jobs, JOBS_PER_PAGE)
     page_obj = paginator.get_page(request.GET.get('page'))
 
+    # Map request_id -> active quotation for the logged-in worker
+    active_quotes = Quotation.objects.filter(
+        worker=request.user,
+        service_request_id__in=[job.pk for job in page_obj],
+        status__in=Quotation.ACTIVE_STATUSES,
+    )
+    active_quote_map = {q.service_request_id: q for q in active_quotes}
+    for job in page_obj:
+        job.my_active_quotation = active_quote_map.get(job.pk)
+
     context = {
         'filter_form': filter_form,
         'jobs': page_obj,
@@ -418,3 +525,723 @@ def _jobs_filter_url(base_url, params, remove_keys=(), updates=None):
                 next_params.pop(key, None)
     query = urlencode(next_params)
     return f'{base_url}?{query}' if query else base_url
+
+
+# ==========================================================================
+# Worker Quotation Management Views
+# ==========================================================================
+
+@worker_required
+def quotation_create(request, request_pk):
+    """Allow an authenticated worker to submit a quotation for an available request."""
+    service_request = get_object_or_404(
+        ServiceRequest.objects.select_related('customer', 'customer__profile'),
+        pk=request_pk,
+    )
+
+    # Workers cannot submit quotations on their own service requests.
+    if service_request.customer_id == request.user.id:
+        return _forbidden_response(
+            request,
+            'You cannot submit a quotation for your own service request.',
+            required_role_label='Other Worker',
+        )
+
+    if not service_request.is_available_for_quotation:
+        messages.warning(request, 'This service request is no longer accepting quotations.')
+        return redirect('services:available_jobs')
+
+    # Prevent duplicate active (Pending/Accepted) quotation from the same worker.
+    existing_active = Quotation.objects.filter(
+        service_request=service_request,
+        worker=request.user,
+        status__in=Quotation.ACTIVE_STATUSES,
+    ).first()
+    if existing_active is not None:
+        messages.info(
+            request,
+            'You already have an active quotation for this service request.',
+        )
+        if existing_active.can_edit:
+            return redirect('services:quotation_edit', pk=existing_active.pk)
+        return redirect('services:my_quotations')
+
+    worker_profile, _ = WorkerProfile.objects.get_or_create(user=request.user)
+
+    if request.method == 'POST':
+        form = QuotationForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    quotation = form.save(commit=False)
+                    quotation.service_request = service_request
+                    quotation.worker = request.user
+                    quotation.worker_profile = worker_profile
+                    quotation.status = Quotation.Status.PENDING
+                    quotation.save()
+                    _sync_request_status_after_quotation_change(service_request)
+            except IntegrityError:
+                messages.error(
+                    request,
+                    'You already have an active quotation for this service request.',
+                )
+                return redirect('services:my_quotations')
+
+            messages.success(
+                request,
+                f'Your quotation for "{service_request.title}" has been submitted.',
+            )
+            return redirect('services:my_quotations')
+    else:
+        form = QuotationForm()
+
+    context = {
+        'form': form,
+        'service_request': service_request,
+        'is_edit': False,
+    }
+    return render(request, 'services/quotation_form.html', context)
+
+
+@worker_required
+def my_quotations(request):
+    """Worker dashboard listing all quotations submitted by the logged-in worker."""
+    all_quotations = Quotation.objects.filter(worker=request.user).select_related(
+        'service_request',
+        'service_request__customer',
+        'service_request__customer__profile',
+        'worker_profile',
+    )
+    status_filter = request.GET.get('status', '').strip()
+    valid_statuses = {choice for choice, _ in Quotation.Status.choices}
+
+    filtered_quotations = all_quotations
+    if status_filter in valid_statuses:
+        filtered_quotations = all_quotations.filter(status=status_filter)
+    else:
+        status_filter = ''
+
+    stats = all_quotations.aggregate(
+        total=Count('id'),
+        pending=Count('id', filter=Q(status=Quotation.Status.PENDING)),
+        accepted=Count('id', filter=Q(status=Quotation.Status.ACCEPTED)),
+        closed=Count(
+            'id',
+            filter=Q(status__in=[Quotation.Status.REJECTED, Quotation.Status.WITHDRAWN]),
+        ),
+    )
+
+    context = {
+        'quotations': filtered_quotations,
+        'stats': stats,
+        'status_choices': Quotation.Status.choices,
+        'selected_status': status_filter,
+    }
+    return render(request, 'services/my_quotations.html', context)
+
+
+def quotation_edit(request, pk):
+    """Allow the owning worker to edit their quotation while it is Pending."""
+    quotation = get_object_or_404(
+        Quotation.objects.select_related('service_request', 'worker_profile'),
+        pk=pk,
+    )
+    denied = _check_quotation_owner(request, quotation)
+    if denied is not None:
+        return denied
+
+    if not quotation.can_edit:
+        messages.warning(request, 'Only pending quotations can be edited.')
+        return redirect('services:my_quotations')
+
+    if request.method == 'POST':
+        form = QuotationForm(request.POST, instance=quotation)
+        if form.is_valid():
+            form.save()
+            messages.success(
+                request,
+                f'Your quotation for "{quotation.service_request.title}" has been updated.',
+            )
+            return redirect('services:my_quotations')
+    else:
+        form = QuotationForm(instance=quotation)
+
+    context = {
+        'form': form,
+        'quotation': quotation,
+        'service_request': quotation.service_request,
+        'is_edit': True,
+    }
+    return render(request, 'services/quotation_form.html', context)
+
+
+@require_POST
+def quotation_withdraw(request, pk):
+    """Allow the owning worker to withdraw a Pending quotation."""
+    quotation = get_object_or_404(
+        Quotation.objects.select_related('service_request'),
+        pk=pk,
+    )
+    denied = _check_quotation_owner(request, quotation)
+    if denied is not None:
+        return denied
+
+    if not quotation.can_withdraw:
+        messages.warning(request, 'Only pending quotations can be withdrawn.')
+        return redirect('services:my_quotations')
+
+    with transaction.atomic():
+        quotation.status = Quotation.Status.WITHDRAWN
+        quotation.save(update_fields=['status', 'updated_at'])
+        _sync_request_status_after_quotation_change(quotation.service_request)
+
+    messages.info(
+        request,
+        f'Your quotation for "{quotation.service_request.title}" has been withdrawn.',
+    )
+    return redirect('services:my_quotations')
+
+
+@require_POST
+def quotation_update_status(request, pk):
+    """Allow the owning customer to Accept or Reject a Pending quotation."""
+    quotation = get_object_or_404(
+        Quotation.objects.select_related('service_request', 'worker_profile'),
+        pk=pk,
+    )
+    service_request = quotation.service_request
+    denied = _check_request_owner(request, service_request)
+    if denied is not None:
+        return denied
+
+    action = request.POST.get('action', '').strip().lower()
+    if action not in {'accept', 'reject'}:
+        messages.error(request, 'Invalid quotation action.')
+        return redirect('services:request_detail', pk=service_request.pk)
+
+    if not quotation.is_pending:
+        messages.warning(request, 'Only pending quotations can be updated.')
+        return redirect('services:request_detail', pk=service_request.pk)
+
+    if action == 'accept':
+        with transaction.atomic():
+            # Lock the service request and re-verify state to avoid double acceptance.
+            locked_request = ServiceRequest.objects.select_for_update().get(pk=service_request.pk)
+            locked_quote = Quotation.objects.select_for_update().get(pk=quotation.pk)
+
+            already_accepted = locked_request.quotations.filter(
+                status=Quotation.Status.ACCEPTED
+            ).exists()
+            if (
+                locked_quote.status != Quotation.Status.PENDING
+                or already_accepted
+                or not locked_request.is_available_for_quotation
+            ):
+                messages.warning(
+                    request,
+                    'This quotation cannot be accepted because the request is no longer open for selection.',
+                )
+                return _quotation_status_redirect(request, service_request.pk)
+
+            locked_quote.status = Quotation.Status.ACCEPTED
+            locked_quote.save(update_fields=['status', 'updated_at'])
+
+            # Collect competing pending quotations so we can notify those workers too.
+            competing_quotes = list(
+                locked_request.quotations.filter(status=Quotation.Status.PENDING)
+                .exclude(pk=locked_quote.pk)
+                .select_related('worker')
+            )
+            if competing_quotes:
+                locked_request.quotations.filter(
+                    pk__in=[q.pk for q in competing_quotes]
+                ).update(status=Quotation.Status.REJECTED)
+
+            locked_request.status = ServiceRequest.Status.WORKER_SELECTED
+            locked_request.selected_worker = locked_quote.worker_profile
+            locked_request.save(update_fields=['status', 'selected_worker', 'updated_at'])
+
+            # Create (or retrieve) the tracked Project safely without duplicates.
+            expected_end = timezone.localdate() + timedelta(days=locked_quote.expected_completion_days)
+            project, _ = Project.objects.get_or_create(
+                accepted_quotation=locked_quote,
+                defaults={
+                    'customer': locked_request.customer,
+                    'worker': locked_quote.worker,
+                    'worker_profile': locked_quote.worker_profile,
+                    'service_request': locked_request,
+                    'title': locked_request.title,
+                    'status': Project.Status.NOT_STARTED,
+                    'progress_percentage': 0,
+                    'expected_completion_date': expected_end,
+                },
+            )
+
+            # Create real in-app notifications inside the same transaction.
+            Notification.objects.create(
+                recipient=locked_quote.worker,
+                title='Quotation Accepted — Project Assigned',
+                message=(
+                    f'Your quotation of ₹{locked_quote.estimated_total_price} for '
+                    f'"{locked_request.title}" was accepted. A new project is ready in My Projects.'
+                ),
+                link=reverse('services:project_detail', args=[project.pk]),
+                notification_type=Notification.Type.SUCCESS,
+            )
+            for other_quote in competing_quotes:
+                Notification.objects.create(
+                    recipient=other_quote.worker,
+                    title='Quotation Not Selected',
+                    message=(
+                        f'Another worker was selected for "{locked_request.title}". '
+                        f'Your quotation status is now Rejected.'
+                    ),
+                    link=reverse('services:my_quotations'),
+                    notification_type=Notification.Type.WARNING,
+                )
+            Notification.objects.create(
+                recipient=locked_request.customer,
+                title='Worker Selected — Project Created',
+                message=(
+                    f'You accepted {locked_quote.worker_profile.full_name}\'s quotation '
+                    f'for "{locked_request.title}". Track progress from your project page.'
+                ),
+                link=reverse('services:project_detail', args=[project.pk]),
+                notification_type=Notification.Type.SUCCESS,
+            )
+
+        messages.success(
+            request,
+            f'Quotation from {quotation.worker_profile.full_name} has been accepted.',
+        )
+    else:
+        with transaction.atomic():
+            locked_quote = Quotation.objects.select_for_update().get(pk=quotation.pk)
+            if locked_quote.status != Quotation.Status.PENDING:
+                messages.warning(request, 'Only pending quotations can be rejected.')
+                return _quotation_status_redirect(request, service_request.pk)
+
+            locked_quote.status = Quotation.Status.REJECTED
+            locked_quote.save(update_fields=['status', 'updated_at'])
+
+            Notification.objects.create(
+                recipient=locked_quote.worker,
+                title='Quotation Rejected',
+                message=(
+                    f'Your quotation for "{service_request.title}" was rejected by the customer.'
+                ),
+                link=reverse('services:my_quotations'),
+                notification_type=Notification.Type.WARNING,
+            )
+        messages.info(
+            request,
+            f'Quotation from {quotation.worker_profile.full_name} has been rejected.',
+        )
+
+    return _quotation_status_redirect(request, service_request.pk)
+
+
+def _quotation_status_redirect(request, service_request_pk):
+    next_target = request.POST.get('next', '').strip()
+    if next_target == 'customer_dashboard':
+        return redirect('accounts:customer_dashboard')
+    if next_target == 'compare':
+        return redirect('services:compare_quotations', pk=service_request_pk)
+    return redirect('services:request_detail', pk=service_request_pk)
+
+
+def compare_quotations(request, pk):
+    """Side-by-side quotation comparison page for the owning customer."""
+    service_request = get_object_or_404(
+        ServiceRequest.objects.select_related(
+            'customer',
+            'selected_worker',
+            'selected_worker__user',
+            'selected_worker__user__profile',
+        ),
+        pk=pk,
+    )
+    denied = _check_request_owner(request, service_request)
+    if denied is not None:
+        return denied
+
+    sort = request.GET.get('sort', 'price').strip().lower()
+    sort_map = {
+        'price': ('estimated_total_price', 'expected_completion_days', 'created_at'),
+        'time': ('expected_completion_days', 'estimated_total_price', 'created_at'),
+        'newest': ('-created_at',),
+    }
+    if sort not in sort_map:
+        sort = 'price'
+
+    quotations = (
+        service_request.quotations.exclude(status=Quotation.Status.WITHDRAWN)
+        .select_related('worker', 'worker_profile', 'worker_profile__user', 'worker_profile__user__profile')
+        .order_by(*sort_map[sort])
+    )
+    accepted_quotation = quotations.filter(status=Quotation.Status.ACCEPTED).first()
+
+    context = {
+        'service_request': service_request,
+        'quotations': quotations,
+        'accepted_quotation': accepted_quotation,
+        'current_sort': sort,
+        'can_select': service_request.is_available_for_quotation and accepted_quotation is None,
+    }
+    return render(request, 'services/compare_quotations.html', context)
+
+
+# ==========================================================================
+# Project Tracking Views
+# ==========================================================================
+
+def _check_project_participant(request, project):
+    """Allow access only to the project's customer or assigned worker."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path(), reverse('accounts:login'))
+    if request.user.id not in (project.customer_id, project.worker_id):
+        return _forbidden_response(
+            request,
+            'You do not have permission to view this project.',
+            required_role_label='Project Customer or Assigned Worker',
+        )
+    return None
+
+
+def _check_project_worker(request, project):
+    """Allow updates only from the assigned worker."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path(), reverse('accounts:login'))
+    profile = getattr(request.user, 'profile', None)
+    if profile is None or not profile.is_worker or project.worker_id != request.user.id:
+        return _forbidden_response(
+            request,
+            'Only the assigned worker can update this project.',
+            required_role_label='Assigned Worker',
+        )
+    return None
+
+
+def _check_project_customer(request, project):
+    """Allow completion confirmation only from the owning customer."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path(), reverse('accounts:login'))
+    profile = getattr(request.user, 'profile', None)
+    if profile is None or not profile.is_customer or project.customer_id != request.user.id:
+        return _forbidden_response(
+            request,
+            'Only the customer who owns this project can confirm completion.',
+            required_role_label='Project Customer',
+        )
+    return None
+
+
+@login_required
+def project_list(request):
+    """Role-aware My Projects page for workers (assigned) and customers (owned)."""
+    profile = getattr(request.user, 'profile', None)
+    if profile is None:
+        return _forbidden_response(
+            request,
+            'A Worker or Customer profile is required to view projects.',
+            required_role_label='Worker or Customer',
+        )
+
+    is_worker = profile.is_worker
+    if is_worker:
+        all_projects = Project.objects.filter(worker=request.user)
+    else:
+        all_projects = Project.objects.filter(customer=request.user)
+
+    all_projects = all_projects.select_related(
+        'customer',
+        'customer__profile',
+        'worker',
+        'worker_profile',
+        'worker_profile__user',
+        'worker_profile__user__profile',
+        'service_request',
+        'accepted_quotation',
+    )
+
+    status_filter = request.GET.get('status', '').strip()
+    valid_statuses = {choice for choice, _ in Project.Status.choices}
+    filtered_projects = all_projects
+    if status_filter in valid_statuses:
+        filtered_projects = all_projects.filter(status=status_filter)
+    else:
+        status_filter = ''
+
+    stats = all_projects.aggregate(
+        total=Count('id'),
+        active=Count('id', filter=Q(status__in=Project.ACTIVE_STATUSES)),
+        review=Count('id', filter=Q(status=Project.Status.READY_FOR_REVIEW)),
+        completed=Count('id', filter=Q(status=Project.Status.COMPLETED)),
+    )
+
+    context = {
+        'projects': filtered_projects,
+        'stats': stats,
+        'is_worker': is_worker,
+        'status_choices': Project.Status.choices,
+        'selected_status': status_filter,
+    }
+    return render(request, 'services/project_list.html', context)
+
+
+def project_detail(request, pk):
+    """Detailed project tracking view with timeline, progress history, and role actions."""
+    project = get_object_or_404(
+        Project.objects.select_related(
+            'customer',
+            'customer__profile',
+            'worker',
+            'worker_profile',
+            'worker_profile__user',
+            'worker_profile__user__profile',
+            'service_request',
+            'accepted_quotation',
+        ),
+        pk=pk,
+    )
+    denied = _check_project_participant(request, project)
+    if denied is not None:
+        return denied
+
+    updates = project.updates.select_related('author', 'author__profile').prefetch_related('images')
+    is_worker_owner = request.user.id == project.worker_id
+    is_customer_owner = request.user.id == project.customer_id
+
+    # Build chronological timeline from real database events only.
+    timeline = [
+        {
+            'title': 'Service Request Posted',
+            'detail': project.service_request.title,
+            'timestamp': project.service_request.created_at,
+            'icon': 'bi-clipboard-plus',
+            'tone': 'primary',
+            'done': True,
+        },
+        {
+            'title': 'Worker Selected & Project Created',
+            'detail': f'{project.worker_profile.full_name} accepted at ₹{project.accepted_quotation.estimated_total_price}',
+            'timestamp': project.created_at,
+            'icon': 'bi-person-check',
+            'tone': 'primary',
+            'done': True,
+        },
+    ]
+    if project.started_at:
+        timeline.append({
+            'title': 'Project Started',
+            'detail': f'Started on {project.start_date.strftime("%b %d, %Y") if project.start_date else project.started_at.strftime("%b %d, %Y")}',
+            'timestamp': project.started_at,
+            'icon': 'bi-play-circle',
+            'tone': 'info',
+            'done': True,
+        })
+    for upd in reversed(list(updates)):
+        timeline.append({
+            'title': f'Progress Update ({upd.progress_percentage}%) — {upd.get_status_at_update_display()}',
+            'detail': upd.work_completed,
+            'timestamp': upd.created_at,
+            'icon': 'bi-graph-up-arrow',
+            'tone': 'primary',
+            'done': True,
+        })
+    if project.ready_for_review_at:
+        timeline.append({
+            'title': 'Marked Ready for Review',
+            'detail': 'Waiting for customer confirmation.' if not project.customer_confirmed else 'Reviewed by customer.',
+            'timestamp': project.ready_for_review_at,
+            'icon': 'bi-eye',
+            'tone': 'warning',
+            'done': True,
+        })
+    if project.completed_at:
+        timeline.append({
+            'title': 'Project Completed',
+            'detail': 'Confirmed by customer.',
+            'timestamp': project.completed_at,
+            'icon': 'bi-check-circle-fill',
+            'tone': 'success',
+            'done': True,
+        })
+
+    context = {
+        'project': project,
+        'updates': updates,
+        'timeline': timeline,
+        'is_worker_owner': is_worker_owner,
+        'is_customer_owner': is_customer_owner,
+    }
+    return render(request, 'services/project_detail.html', context)
+
+
+@require_POST
+def project_start(request, pk):
+    """Allow the assigned worker to start a Not Started project."""
+    project = get_object_or_404(Project.objects.select_related('service_request'), pk=pk)
+    denied = _check_project_worker(request, project)
+    if denied is not None:
+        return denied
+
+    if not project.can_worker_transition_to(Project.Status.STARTED):
+        messages.warning(request, 'This project cannot be started from its current status.')
+        return redirect('services:project_detail', pk=project.pk)
+
+    with transaction.atomic():
+        now = timezone.now()
+        today = timezone.localdate()
+        project.status = Project.Status.STARTED
+        if project.start_date is None:
+            project.start_date = today
+        if project.started_at is None:
+            project.started_at = now
+        project.save(update_fields=['status', 'start_date', 'started_at', 'updated_at'])
+
+        if project.service_request.status == ServiceRequest.Status.WORKER_SELECTED:
+            project.service_request.status = ServiceRequest.Status.IN_PROGRESS
+            project.service_request.save(update_fields=['status', 'updated_at'])
+
+        Notification.objects.create(
+            recipient=project.customer,
+            title='Project Started',
+            message=f'{project.worker_profile.full_name} has started work on "{project.title}".',
+            link=reverse('services:project_detail', args=[project.pk]),
+            notification_type=Notification.Type.INFO,
+        )
+
+    messages.success(request, 'Project started successfully.')
+    return redirect('services:project_detail', pk=project.pk)
+
+
+def project_add_update(request, pk):
+    """Allow the assigned worker to post a progress update with optional photos."""
+    project = get_object_or_404(Project.objects.select_related('service_request'), pk=pk)
+    denied = _check_project_worker(request, project)
+    if denied is not None:
+        return denied
+
+    if not project.can_worker_update:
+        messages.warning(request, 'Completed or cancelled projects cannot be updated.')
+        return redirect('services:project_detail', pk=project.pk)
+
+    if request.method == 'POST':
+        form = ProjectUpdateForm(request.POST, request.FILES, project=project)
+        if form.is_valid():
+            update_obj = form.save(author=request.user)
+            Notification.objects.create(
+                recipient=project.customer,
+                title='Project Progress Updated',
+                message=(
+                    f'"{project.title}" is now {update_obj.progress_percentage}% complete '
+                    f'({project.get_status_display()}).'
+                ),
+                link=reverse('services:project_detail', args=[project.pk]),
+                notification_type=Notification.Type.INFO,
+            )
+            messages.success(request, 'Progress update saved.')
+            return redirect('services:project_detail', pk=project.pk)
+    else:
+        form = ProjectUpdateForm(project=project)
+
+    context = {
+        'form': form,
+        'project': project,
+    }
+    return render(request, 'services/project_update_form.html', context)
+
+
+@require_POST
+def project_mark_ready_for_review(request, pk):
+    """Allow the assigned worker to mark a project as Ready for Review."""
+    project = get_object_or_404(Project.objects.select_related('service_request'), pk=pk)
+    denied = _check_project_worker(request, project)
+    if denied is not None:
+        return denied
+
+    if not project.can_worker_transition_to(Project.Status.READY_FOR_REVIEW):
+        messages.warning(
+            request,
+            'This project cannot be marked Ready for Review from its current status.',
+        )
+        return redirect('services:project_detail', pk=project.pk)
+
+    with transaction.atomic():
+        now = timezone.now()
+        project.status = Project.Status.READY_FOR_REVIEW
+        project.progress_percentage = 100
+        if project.start_date is None:
+            project.start_date = timezone.localdate()
+        if project.started_at is None:
+            project.started_at = now
+        project.ready_for_review_at = now
+        project.save(update_fields=[
+            'status',
+            'progress_percentage',
+            'start_date',
+            'started_at',
+            'ready_for_review_at',
+            'updated_at',
+        ])
+
+        Notification.objects.create(
+            recipient=project.customer,
+            title='Project Ready for Review',
+            message=(
+                f'{project.worker_profile.full_name} marked "{project.title}" as Ready for Review. '
+                f'Please review the work and confirm completion.'
+            ),
+            link=reverse('services:project_detail', args=[project.pk]),
+            notification_type=Notification.Type.WARNING,
+        )
+
+    messages.success(request, 'Project marked as Ready for Review. Customer has been notified.')
+    return redirect('services:project_detail', pk=project.pk)
+
+
+@require_POST
+def project_confirm_completion(request, pk):
+    """Allow ONLY the owning customer to confirm completion after review."""
+    project = get_object_or_404(Project.objects.select_related('service_request'), pk=pk)
+    denied = _check_project_customer(request, project)
+    if denied is not None:
+        return denied
+
+    if not project.can_customer_confirm:
+        messages.warning(
+            request,
+            'Only projects marked Ready for Review can be confirmed as completed.',
+        )
+        return redirect('services:project_detail', pk=project.pk)
+
+    with transaction.atomic():
+        now = timezone.now()
+        project.status = Project.Status.COMPLETED
+        project.progress_percentage = 100
+        project.customer_confirmed = True
+        project.completed_at = now
+        project.save(update_fields=[
+            'status',
+            'progress_percentage',
+            'customer_confirmed',
+            'completed_at',
+            'updated_at',
+        ])
+
+        project.service_request.status = ServiceRequest.Status.COMPLETED
+        project.service_request.save(update_fields=['status', 'updated_at'])
+
+        Notification.objects.create(
+            recipient=project.worker,
+            title='Project Completed & Confirmed',
+            message=(
+                f'The customer confirmed completion of "{project.title}". Great work!'
+            ),
+            link=reverse('services:project_detail', args=[project.pk]),
+            notification_type=Notification.Type.SUCCESS,
+        )
+
+    messages.success(request, f'Project "{project.title}" has been marked Completed.')
+    return redirect('services:project_detail', pk=project.pk)

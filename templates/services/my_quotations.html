@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+
+{% block title %}My Quotations — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="dashboard-section">
+    <div class="container">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4">
+            <div>
+                <span class="section-badge mb-2">
+                    <i class="bi bi-chat-left-quote me-1"></i>Worker Quotations
+                </span>
+                <h1 class="dashboard-title mb-1">My Quotations</h1>
+                <p class="text-muted mb-0">
+                    Track the quotations you have submitted and manage pending proposals.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                <a href="{% url 'accounts:worker_dashboard' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                    <i class="bi bi-speedometer2 me-1"></i>Dashboard
+                </a>
+                <a href="{% url 'services:available_jobs' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    <i class="bi bi-briefcase me-1"></i>Browse Available Jobs
+                </a>
+            </div>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value">{{ stats.total }}</div>
+                    <div class="stat-label">Total Submitted</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value text-primary">{{ stats.pending }}</div>
+                    <div class="stat-label">Pending</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value text-success">{{ stats.accepted }}</div>
+                    <div class="stat-label">Accepted</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value text-secondary">{{ stats.closed }}</div>
+                    <div class="stat-label">Rejected / Withdrawn</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Status Filter Pills -->
+        <div class="d-flex flex-wrap gap-2 mb-4" aria-label="Filter quotations by status">
+            <a
+                href="{% url 'services:my_quotations' %}"
+                class="filter-pill {% if not selected_status %}active{% endif %}"
+            >All</a>
+            {% for value, label in status_choices %}
+            <a
+                href="{% url 'services:my_quotations' %}?status={{ value }}"
+                class="filter-pill {% if selected_status == value %}active{% endif %}"
+            >{{ label }}</a>
+            {% endfor %}
+        </div>
+
+        {% if quotations %}
+        <div class="row row-cols-1 row-cols-lg-2 g-4">
+            {% for quote in quotations %}
+            <div class="col">
+                <article class="quotation-card h-100 d-flex flex-column">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <span class="info-chip info-chip-xs">
+                            <i class="bi bi-briefcase me-1"></i>{{ quote.service_request.get_profession_required_display }}
+                        </span>
+                        <span class="request-status-pill {{ quote.status_style }}">
+                            {{ quote.get_status_display }}
+                        </span>
+                    </div>
+
+                    <h2 class="request-card-title mb-1">
+                        <a href="{% url 'services:request_detail' quote.service_request.pk %}" class="text-decoration-none text-dark">
+                            {{ quote.service_request.title }}
+                        </a>
+                    </h2>
+                    <div class="small text-muted mb-3">
+                        <i class="bi bi-geo-alt text-primary me-1"></i>{{ quote.service_request.locality }}, {{ quote.service_request.city }}
+                        &bull;
+                        Request status: <strong class="text-dark">{{ quote.service_request.get_status_display }}</strong>
+                    </div>
+
+                    <!-- Price & Timeline Highlight -->
+                    <div class="quote-metrics-box mb-3">
+                        <div class="row g-2 small">
+                            <div class="col-6">
+                                <div class="text-muted">Quoted Amount</div>
+                                <div class="quote-amount">&#8377;{{ quote.estimated_total_price|floatformat:"2" }}</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">Completion Time</div>
+                                <div class="fw-bold text-dark fs-6">
+                                    {{ quote.expected_completion_days }} day{{ quote.expected_completion_days|pluralize }}
+                                </div>
+                            </div>
+                            {% if quote.material_cost is not None or quote.labour_cost is not None %}
+                            <div class="col-12 pt-1 border-top text-muted">
+                                {% if quote.material_cost is not None %}
+                                    Material: &#8377;{{ quote.material_cost|floatformat:"2" }}
+                                {% endif %}
+                                {% if quote.material_cost is not None and quote.labour_cost is not None %} &bull; {% endif %}
+                                {% if quote.labour_cost is not None %}
+                                    Labour: &#8377;{{ quote.labour_cost|floatformat:"2" }}
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <p class="request-card-desc mb-3">{{ quote.proposal|truncatewords:28 }}</p>
+
+                    <div class="small text-muted mb-3">
+                        Submitted {{ quote.created_at|date:"M d, Y" }}
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 mt-auto pt-2 border-top">
+                        <a href="{% url 'services:request_detail' quote.service_request.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-grow-1">
+                            View Request
+                        </a>
+                        {% if quote.can_edit %}
+                            <a href="{% url 'services:quotation_edit' quote.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                Edit
+                            </a>
+                        {% endif %}
+                        {% if quote.can_withdraw %}
+                            <form method="post" action="{% url 'services:quotation_withdraw' quote.pk %}" class="d-inline" onsubmit="return confirm('Withdraw this quotation?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-outline-danger btn-sm karmiq-subtle-btn">
+                                    Withdraw
+                                </button>
+                            </form>
+                        {% endif %}
+                    </div>
+                </article>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="placeholder-card mx-auto text-center my-4">
+            <div class="icon-chip accent-blue mx-auto mb-3">
+                <i class="bi bi-chat-left-quote"></i>
+            </div>
+            {% if selected_status %}
+                <h2 class="placeholder-title fs-4 mb-2">No quotations match this status</h2>
+                <p class="placeholder-text mb-4">Try viewing all submitted quotations.</p>
+                <a href="{% url 'services:my_quotations' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    View All Quotations
+                </a>
+            {% else %}
+                <h2 class="placeholder-title fs-4 mb-2">No quotations submitted yet</h2>
+                <p class="placeholder-text mb-4">
+                    Browse available customer service requests and submit your first quotation.
+                </p>
+                <a href="{% url 'services:available_jobs' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    <i class="bi bi-briefcase me-1"></i>Browse Available Jobs
+                </a>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

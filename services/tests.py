@@ -393,3 +393,853 @@ class ServiceRequestTests(TestCase):
         self.client.force_login(self.customer_one)
         owner_detail = self.client.get(reverse('services:request_detail', args=[req.pk]))
         self.assertContains(owner_detail, 'Flat 402, Green Park Apartments')
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
+class QuotationTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TEMP_MEDIA_ROOT, ignore_errors=True)
+
+    def setUp(self):
+        self.tomorrow = timezone.localdate() + timedelta(days=3)
+        self.customer_one = self._create_account(
+            'Priya Nair',
+            'priya.quote@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.customer_two = self._create_account(
+            'Arjun Menon',
+            'arjun.quote@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker_one = self._create_account(
+            'Aarav Sharma',
+            'aarav.quote@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            experience=6,
+            with_picture=True,
+        )
+        self.worker_two = self._create_account(
+            'Vikram Rao',
+            'vikram.quote@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            experience=4,
+        )
+        self.service_request = ServiceRequest.objects.create(
+            customer=self.customer_one,
+            title='Complete Living Room Rewiring',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Need concealed copper wiring and new modular switchboards installed.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Flat 301, Oak Residency, Indiranagar',
+            estimated_budget='5000.00',
+            preferred_completion_date=self.tomorrow,
+            status=ServiceRequest.Status.OPEN,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession='', experience=None, with_picture=False):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeQuotePass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(
+                user=user,
+                profession=profession,
+                years_of_experience=experience,
+                profile_picture=_make_test_image('worker_pic.png') if with_picture else None,
+            )
+        return user
+
+    def _create_quotation(self, worker_user, price='4500.00', days=3, status='pending'):
+        from .models import Quotation
+        return Quotation.objects.create(
+            service_request=self.service_request,
+            worker=worker_user,
+            worker_profile=worker_user.worker_profile,
+            estimated_total_price=price,
+            expected_completion_days=days,
+            proposal='I will use ISI-certified copper wiring and complete neat testing.',
+            material_cost='2000.00',
+            labour_cost='2500.00',
+            status=status,
+        )
+
+    def test_worker_can_submit_quotation_and_syncs_request_status(self):
+        from .models import Quotation
+        self.client.force_login(self.worker_one)
+
+        # Available Jobs displays Submit Quotation button
+        jobs_res = self.client.get(reverse('services:available_jobs'))
+        self.assertContains(jobs_res, 'Submit Quotation')
+        self.assertContains(jobs_res, reverse('services:quotation_create', args=[self.service_request.pk]))
+
+        # Submit valid quotation
+        res = self.client.post(
+            reverse('services:quotation_create', args=[self.service_request.pk]),
+            {
+                'estimated_total_price': '4800.00',
+                'expected_completion_days': '4',
+                'proposal': 'Complete concealed wiring with surge protection and full testing.',
+                'material_cost': '2200.00',
+                'labour_cost': '2600.00',
+                'additional_notes': 'Includes 6-month workmanship warranty.',
+            },
+        )
+        self.assertRedirects(res, reverse('services:my_quotations'))
+
+        quote = Quotation.objects.get(service_request=self.service_request, worker=self.worker_one)
+        self.assertEqual(quote.status, Quotation.Status.PENDING)
+        self.assertEqual(str(quote.estimated_total_price), '4800.00')
+        self.assertEqual(quote.expected_completion_days, 4)
+
+        self.service_request.refresh_from_db()
+        self.assertEqual(self.service_request.status, ServiceRequest.Status.QUOTATIONS_RECEIVED)
+        self.assertEqual(self.service_request.quotations_count, 1)
+
+    def test_price_timeline_and_cost_breakdown_validation(self):
+        from .models import Quotation
+        self.client.force_login(self.worker_one)
+
+        bad_res = self.client.post(
+            reverse('services:quotation_create', args=[self.service_request.pk]),
+            {
+                'estimated_total_price': '-100',
+                'expected_completion_days': '0',
+                'proposal': 'Too short',
+                'material_cost': '-50',
+                'labour_cost': '100',
+            },
+        )
+        self.assertEqual(bad_res.status_code, 200)
+        errors = bad_res.context['form'].errors
+        self.assertIn('estimated_total_price', errors)
+        self.assertIn('expected_completion_days', errors)
+        self.assertIn('proposal', errors)
+        self.assertIn('material_cost', errors)
+
+        # Material + labour exceeding total price rejected
+        mismatch_res = self.client.post(
+            reverse('services:quotation_create', args=[self.service_request.pk]),
+            {
+                'estimated_total_price': '1000',
+                'expected_completion_days': '2',
+                'proposal': 'Valid proposal text describing the complete work plan.',
+                'material_cost': '700',
+                'labour_cost': '500',
+            },
+        )
+        self.assertEqual(mismatch_res.status_code, 200)
+        self.assertContains(
+            mismatch_res,
+            'Material cost plus labour cost cannot exceed the estimated total price.',
+        )
+        self.assertEqual(Quotation.objects.count(), 0)
+
+    def test_duplicate_active_quotation_prevented_by_view_and_db(self):
+        from django.db import IntegrityError
+        from .models import Quotation
+
+        existing = self._create_quotation(self.worker_one)
+        self.client.force_login(self.worker_one)
+
+        # View redirects to edit existing pending quotation
+        res = self.client.get(reverse('services:quotation_create', args=[self.service_request.pk]))
+        self.assertRedirects(res, reverse('services:quotation_edit', args=[existing.pk]))
+
+        # Database constraint also enforces uniqueness
+        with self.assertRaises(IntegrityError):
+            Quotation.objects.create(
+                service_request=self.service_request,
+                worker=self.worker_one,
+                worker_profile=self.worker_one.worker_profile,
+                estimated_total_price='5200.00',
+                expected_completion_days=2,
+                proposal='Duplicate active quotation attempt.',
+                status=Quotation.Status.PENDING,
+            )
+
+    def test_worker_dashboard_edit_and_withdraw_quotation(self):
+        from .models import Quotation
+        quote = self._create_quotation(self.worker_one)
+        self.service_request.status = ServiceRequest.Status.QUOTATIONS_RECEIVED
+        self.service_request.save(update_fields=['status'])
+
+        self.client.force_login(self.worker_one)
+        dash = self.client.get(reverse('services:my_quotations'))
+        self.assertEqual(dash.status_code, 200)
+        self.assertContains(dash, self.service_request.title)
+        self.assertContains(dash, '4500.00')
+        self.assertContains(dash, 'Pending')
+
+        # Edit pending quotation
+        edit_res = self.client.post(
+            reverse('services:quotation_edit', args=[quote.pk]),
+            {
+                'estimated_total_price': '4200.00',
+                'expected_completion_days': '2',
+                'proposal': 'Updated competitive proposal with 2-day turnaround.',
+                'material_cost': '2000.00',
+                'labour_cost': '2200.00',
+            },
+        )
+        self.assertRedirects(edit_res, reverse('services:my_quotations'))
+        quote.refresh_from_db()
+        self.assertEqual(str(quote.estimated_total_price), '4200.00')
+        self.assertEqual(quote.expected_completion_days, 2)
+
+        # Withdraw pending quotation -> reverts request back to Open
+        withdraw_res = self.client.post(reverse('services:quotation_withdraw', args=[quote.pk]))
+        self.assertRedirects(withdraw_res, reverse('services:my_quotations'))
+        quote.refresh_from_db()
+        self.service_request.refresh_from_db()
+        self.assertEqual(quote.status, Quotation.Status.WITHDRAWN)
+        self.assertEqual(self.service_request.status, ServiceRequest.Status.OPEN)
+        self.assertEqual(self.service_request.quotations_count, 0)
+
+        # Withdrawn quotation can no longer be edited
+        blocked_edit = self.client.get(reverse('services:quotation_edit', args=[quote.pk]))
+        self.assertRedirects(blocked_edit, reverse('services:my_quotations'))
+
+    def test_customer_receives_quotations_and_accepts_one(self):
+        from .models import Quotation
+        q1 = self._create_quotation(self.worker_one, price='4500.00', days=3)
+        q2 = self._create_quotation(self.worker_two, price='4900.00', days=2)
+        self.service_request.status = ServiceRequest.Status.QUOTATIONS_RECEIVED
+        self.service_request.save(update_fields=['status'])
+
+        self.client.force_login(self.customer_one)
+
+        # Customer dashboard shows Received Quotations with worker profile info & links
+        dash = self.client.get(reverse('accounts:customer_dashboard'))
+        self.assertContains(dash, 'Received Quotations')
+        self.assertContains(dash, 'Aarav Sharma')
+        self.assertContains(dash, 'Vikram Rao')
+        self.assertContains(dash, self.worker_one.worker_profile.profile_picture.url)
+        self.assertContains(dash, '6 yr')
+        self.assertContains(dash, reverse('workers:profile_detail', args=[self.worker_one.worker_profile.pk]))
+
+        # Request detail shows both quotations
+        detail = self.client.get(reverse('services:request_detail', args=[self.service_request.pk]))
+        self.assertContains(detail, '4500.00')
+        self.assertContains(detail, '4900.00')
+
+        # Accept q1 -> q1 Accepted, q2 auto-Rejected, request becomes Worker Selected
+        accept_res = self.client.post(
+            reverse('services:quotation_update_status', args=[q1.pk]),
+            {'action': 'accept'},
+        )
+        self.assertRedirects(accept_res, reverse('services:request_detail', args=[self.service_request.pk]))
+
+        q1.refresh_from_db()
+        q2.refresh_from_db()
+        self.service_request.refresh_from_db()
+        self.assertEqual(q1.status, Quotation.Status.ACCEPTED)
+        self.assertEqual(q2.status, Quotation.Status.REJECTED)
+        self.assertEqual(self.service_request.status, ServiceRequest.Status.WORKER_SELECTED)
+        self.assertEqual(self.service_request.selected_worker, self.worker_one.worker_profile)
+
+    def test_quotation_security_and_role_permissions(self):
+        quote = self._create_quotation(self.worker_one)
+
+        # Worker cannot quote their own service request
+        own_req = ServiceRequest.objects.create(
+            customer=self.worker_one,
+            title='My Own Request Edge Case',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Edge case where a worker owns a service request.',
+            city='Bengaluru',
+            locality='HSR',
+            full_address='House 1, HSR',
+            preferred_completion_date=self.tomorrow,
+            status=ServiceRequest.Status.OPEN,
+        )
+        self.client.force_login(self.worker_one)
+        self.assertEqual(
+            self.client.get(reverse('services:quotation_create', args=[own_req.pk])).status_code,
+            403,
+        )
+        # Worker cannot accept/reject quotations
+        self.assertEqual(
+            self.client.post(
+                reverse('services:quotation_update_status', args=[quote.pk]),
+                {'action': 'accept'},
+            ).status_code,
+            403,
+        )
+        self.client.logout()
+
+        # Worker two cannot edit or withdraw Worker one's quotation
+        self.client.force_login(self.worker_two)
+        self.assertEqual(self.client.get(reverse('services:quotation_edit', args=[quote.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse('services:quotation_withdraw', args=[quote.pk])).status_code, 403)
+        self.client.logout()
+
+        # Customers cannot submit, edit, or withdraw worker quotations
+        self.client.force_login(self.customer_one)
+        self.assertEqual(self.client.get(reverse('services:quotation_create', args=[self.service_request.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse('services:my_quotations')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('services:quotation_edit', args=[quote.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse('services:quotation_withdraw', args=[quote.pk])).status_code, 403)
+        self.client.logout()
+
+        # Another customer cannot view or update status on customer_one's quotations
+        self.client.force_login(self.customer_two)
+        c2_dash = self.client.get(reverse('accounts:customer_dashboard'))
+        self.assertNotContains(c2_dash, 'Aarav Sharma')
+        self.assertEqual(
+            self.client.post(
+                reverse('services:quotation_update_status', args=[quote.pk]),
+                {'action': 'accept'},
+            ).status_code,
+            403,
+        )
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
+class QuotationComparisonAndNotificationTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TEMP_MEDIA_ROOT, ignore_errors=True)
+
+    def setUp(self):
+        from .models import Quotation
+        self.tomorrow = timezone.localdate() + timedelta(days=5)
+        self.customer = self._create_account(
+            'Priya Nair',
+            'priya.cmp@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.other_customer = self._create_account(
+            'Arjun Menon',
+            'arjun.cmp@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker_fast = self._create_account(
+            'Fast Worker',
+            'fast.cmp@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PLUMBER,
+            experience=5,
+            skills='Pipe Fitting, Leak Repair',
+        )
+        self.worker_cheap = self._create_account(
+            'Budget Worker',
+            'cheap.cmp@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PLUMBER,
+            experience=3,
+            skills='Tap Repair, Bathroom Fittings',
+        )
+        self.worker_withdrawn = self._create_account(
+            'Withdrawn Worker',
+            'withdrawn.cmp@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PLUMBER,
+            experience=8,
+        )
+
+        self.service_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Bathroom Pipe Replacement',
+            profession_required=WorkerProfile.Profession.PLUMBER,
+            description='Replace leaking bathroom water supply line and install new mixer.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Flat 12, Maple Grove, Indiranagar',
+            estimated_budget='5000.00',
+            preferred_completion_date=self.tomorrow,
+            status=ServiceRequest.Status.QUOTATIONS_RECEIVED,
+        )
+
+        self.q_fast = Quotation.objects.create(
+            service_request=self.service_request,
+            worker=self.worker_fast,
+            worker_profile=self.worker_fast.worker_profile,
+            estimated_total_price='4800.00',
+            expected_completion_days=2,
+            proposal='Express two-day completion with premium CPVC pipes.',
+            material_cost='2300.00',
+            labour_cost='2500.00',
+            additional_notes='1-year leak warranty.',
+            status=Quotation.Status.PENDING,
+        )
+        self.q_cheap = Quotation.objects.create(
+            service_request=self.service_request,
+            worker=self.worker_cheap,
+            worker_profile=self.worker_cheap.worker_profile,
+            estimated_total_price='3600.00',
+            expected_completion_days=5,
+            proposal='Affordable thorough repair covering pipes and sealant.',
+            material_cost='1600.00',
+            labour_cost='2000.00',
+            status=Quotation.Status.PENDING,
+        )
+        self.q_withdrawn = Quotation.objects.create(
+            service_request=self.service_request,
+            worker=self.worker_withdrawn,
+            worker_profile=self.worker_withdrawn.worker_profile,
+            estimated_total_price='3000.00',
+            expected_completion_days=1,
+            proposal='Withdrawn quote should not appear in comparison.',
+            status=Quotation.Status.WITHDRAWN,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession='', experience=None, skills=''):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeComparePass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(
+                user=user,
+                profession=profession,
+                years_of_experience=experience,
+                skills=skills,
+            )
+        return user
+
+    def test_compare_quotations_displays_details_and_sorts(self):
+        self.client.force_login(self.customer)
+        url = reverse('services:compare_quotations', args=[self.service_request.pk])
+
+        # Default sort: lowest price first (3600 before 4800); withdrawn excluded
+        res_price = self.client.get(url, {'sort': 'price'})
+        self.assertEqual(res_price.status_code, 200)
+        self.assertEqual(list(res_price.context['quotations']), [self.q_cheap, self.q_fast])
+        self.assertContains(res_price, 'Budget Worker')
+        self.assertContains(res_price, 'Fast Worker')
+        self.assertContains(res_price, 'Pipe Fitting')
+        self.assertContains(res_price, '1-year leak warranty.')
+        self.assertContains(res_price, 'View Portfolio')
+        self.assertContains(res_price, f'{reverse("workers:profile_detail", args=[self.worker_fast.worker_profile.pk])}#portfolio')
+        self.assertNotContains(res_price, 'Withdrawn Worker')
+
+        # Sort by shortest completion time (2 days before 5 days)
+        res_time = self.client.get(url, {'sort': 'time'})
+        self.assertEqual(res_time.status_code, 200)
+        self.assertEqual(list(res_time.context['quotations']), [self.q_fast, self.q_cheap])
+
+    def test_accept_quotation_creates_notifications_and_blocks_duplicates(self):
+        from accounts.models import Notification
+        from .models import Quotation
+
+        self.client.force_login(self.customer)
+
+        # Accepting a withdrawn quotation is blocked
+        self.client.post(
+            reverse('services:quotation_update_status', args=[self.q_withdrawn.pk]),
+            {'action': 'accept', 'next': 'compare'},
+        )
+        self.q_withdrawn.refresh_from_db()
+        self.assertEqual(self.q_withdrawn.status, Quotation.Status.WITHDRAWN)
+
+        # Accept the fastest quotation
+        res = self.client.post(
+            reverse('services:quotation_update_status', args=[self.q_fast.pk]),
+            {'action': 'accept', 'next': 'compare'},
+        )
+        self.assertRedirects(res, reverse('services:compare_quotations', args=[self.service_request.pk]))
+
+        self.q_fast.refresh_from_db()
+        self.q_cheap.refresh_from_db()
+        self.service_request.refresh_from_db()
+        self.assertEqual(self.q_fast.status, Quotation.Status.ACCEPTED)
+        self.assertEqual(self.q_cheap.status, Quotation.Status.REJECTED)
+        self.assertEqual(self.service_request.status, ServiceRequest.Status.WORKER_SELECTED)
+        self.assertEqual(self.service_request.selected_worker, self.worker_fast.worker_profile)
+
+        # Attempt to accept the now-rejected second quotation -> stays Rejected
+        self.client.post(
+            reverse('services:quotation_update_status', args=[self.q_cheap.pk]),
+            {'action': 'accept', 'next': 'compare'},
+        )
+        self.q_cheap.refresh_from_db()
+        self.assertEqual(self.q_cheap.status, Quotation.Status.REJECTED)
+        self.assertEqual(
+            self.service_request.quotations.filter(status=Quotation.Status.ACCEPTED).count(),
+            1,
+        )
+
+        # Notifications created for selected worker, rejected worker, and customer
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.worker_fast,
+                title='Quotation Accepted — Project Assigned',
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Notification.objects.filter(recipient=self.worker_cheap, title='Quotation Not Selected').count(),
+            1,
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.customer,
+                title='Worker Selected — Project Created',
+            ).count(),
+            1,
+        )
+
+        # Customer dashboard shows Accepted Quotation & Selected Worker Details
+        cust_dash = self.client.get(reverse('accounts:customer_dashboard'))
+        self.assertContains(cust_dash, 'Accepted Quotations')
+        self.assertContains(cust_dash, 'Fast Worker')
+
+        # Worker dashboard shows all 4 quotation status buckets and request status
+        self.client.force_login(self.worker_fast)
+        w_dash = self.client.get(reverse('accounts:worker_dashboard'))
+        self.assertContains(w_dash, 'My Quotations Overview')
+        self.assertContains(w_dash, 'Worker Selected')
+        self.assertEqual(w_dash.context['quotation_stats']['accepted'], 1)
+        self.assertEqual(w_dash.context['unread_notifications_count'], 1)
+
+        # Marking notifications read works cleanly
+        notif = Notification.objects.get(recipient=self.worker_fast)
+        self.client.post(reverse('accounts:notification_mark_read', args=[notif.pk]))
+        notif.refresh_from_db()
+        self.assertTrue(notif.is_read)
+
+    def test_reject_individual_quotation_notifies_worker(self):
+        from accounts.models import Notification
+        from .models import Quotation
+
+        self.client.force_login(self.customer)
+        self.client.post(
+            reverse('services:quotation_update_status', args=[self.q_cheap.pk]),
+            {'action': 'reject', 'next': 'compare'},
+        )
+        self.q_cheap.refresh_from_db()
+        self.q_fast.refresh_from_db()
+        self.assertEqual(self.q_cheap.status, Quotation.Status.REJECTED)
+        self.assertEqual(self.q_fast.status, Quotation.Status.PENDING)
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.worker_cheap, title='Quotation Rejected').exists()
+        )
+
+    def test_compare_and_status_permissions_strictly_enforced(self):
+        compare_url = reverse('services:compare_quotations', args=[self.service_request.pk])
+
+        # Unauthenticated redirects to login
+        res = self.client.get(compare_url)
+        self.assertEqual(res.status_code, 302)
+        self.assertIn(reverse('accounts:login'), res.url)
+
+        # Other customer blocked from comparing or accepting
+        self.client.force_login(self.other_customer)
+        self.assertEqual(self.client.get(compare_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                reverse('services:quotation_update_status', args=[self.q_fast.pk]),
+                {'action': 'accept'},
+            ).status_code,
+            403,
+        )
+        self.client.logout()
+
+        # Worker blocked from comparing or accepting their own quotation
+        self.client.force_login(self.worker_fast)
+        self.assertEqual(self.client.get(compare_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                reverse('services:quotation_update_status', args=[self.q_fast.pk]),
+                {'action': 'accept'},
+            ).status_code,
+            403,
+        )
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
+class ProjectTrackingTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TEMP_MEDIA_ROOT, ignore_errors=True)
+
+    def setUp(self):
+        from .models import Quotation
+        self.future_date = timezone.localdate() + timedelta(days=7)
+        self.customer = self._create_account(
+            'Priya Nair',
+            'priya.proj@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.other_customer = self._create_account(
+            'Arjun Menon',
+            'arjun.proj@example.com',
+            UserProfile.AccountType.CUSTOMER,
+        )
+        self.worker = self._create_account(
+            'Aarav Sharma',
+            'aarav.proj@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+        )
+        self.other_worker = self._create_account(
+            'Vikram Rao',
+            'vikram.proj@example.com',
+            UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+        )
+        self.service_request = ServiceRequest.objects.create(
+            customer=self.customer,
+            title='Complete Office Wiring',
+            profession_required=WorkerProfile.Profession.ELECTRICIAN,
+            description='Full rewiring for small office with circuit breaker panel.',
+            city='Bengaluru',
+            locality='Indiranagar',
+            full_address='Suite 204, Tech Park, Indiranagar',
+            estimated_budget='12000.00',
+            preferred_completion_date=self.future_date,
+            status=ServiceRequest.Status.QUOTATIONS_RECEIVED,
+        )
+        self.quotation = Quotation.objects.create(
+            service_request=self.service_request,
+            worker=self.worker,
+            worker_profile=self.worker.worker_profile,
+            estimated_total_price='11000.00',
+            expected_completion_days=5,
+            proposal='Commercial-grade wiring with safety earthing and testing.',
+            status=Quotation.Status.PENDING,
+        )
+
+    def _create_account(self, full_name, email, account_type, profession=''):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeProjectPass!9',
+            first_name=full_name.split(' ', 1)[0],
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if account_type == UserProfile.AccountType.WORKER:
+            WorkerProfile.objects.create(user=user, profession=profession)
+        return user
+
+    def _accept_and_get_project(self):
+        from .models import Project
+        self.client.force_login(self.customer)
+        self.client.post(
+            reverse('services:quotation_update_status', args=[self.quotation.pk]),
+            {'action': 'accept'},
+        )
+        return Project.objects.get(accepted_quotation=self.quotation)
+
+    def test_project_created_on_quotation_acceptance_and_duplicates_prevented(self):
+        from django.db import IntegrityError
+        from .models import Project
+
+        project = self._accept_and_get_project()
+        self.assertEqual(project.customer, self.customer)
+        self.assertEqual(project.worker, self.worker)
+        self.assertEqual(project.service_request, self.service_request)
+        self.assertEqual(project.accepted_quotation, self.quotation)
+        self.assertEqual(project.title, 'Complete Office Wiring')
+        self.assertEqual(project.status, Project.Status.NOT_STARTED)
+        self.assertEqual(project.progress_percentage, 0)
+        self.assertEqual(
+            project.expected_completion_date,
+            timezone.localdate() + timedelta(days=5),
+        )
+
+        # DB OneToOne constraint blocks duplicate projects for same quotation
+        with self.assertRaises(IntegrityError):
+            Project.objects.create(
+                customer=self.customer,
+                worker=self.worker,
+                worker_profile=self.worker.worker_profile,
+                service_request=self.service_request,
+                accepted_quotation=self.quotation,
+                title='Duplicate Attempt',
+                expected_completion_date=self.future_date,
+            )
+
+    def test_full_worker_progress_history_review_and_customer_completion(self):
+        from accounts.models import Notification
+        from .models import Project
+
+        project = self._accept_and_get_project()
+        today = timezone.localdate().isoformat()
+
+        # Worker dashboard My Projects lists assigned project
+        self.client.force_login(self.worker)
+        w_list = self.client.get(reverse('services:project_list'))
+        self.assertEqual(w_list.status_code, 200)
+        self.assertContains(w_list, project.title)
+
+        # Start project
+        start_res = self.client.post(reverse('services:project_start', args=[project.pk]))
+        self.assertRedirects(start_res, reverse('services:project_detail', args=[project.pk]))
+        project.refresh_from_db()
+        self.service_request.refresh_from_db()
+        self.assertEqual(project.status, Project.Status.STARTED)
+        self.assertEqual(self.service_request.status, ServiceRequest.Status.IN_PROGRESS)
+        self.assertIsNotNone(project.started_at)
+
+        # Log first progress update with photo
+        u1 = self.client.post(
+            reverse('services:project_add_update', args=[project.pk]),
+            {
+                'status': Project.Status.IN_PROGRESS,
+                'progress_percentage': '40',
+                'update_date': today,
+                'work_completed': 'Conduits laid across office walls',
+                'current_work_description': 'Completed wall chasing and PVC conduit installation.',
+                'progress_images': [_make_test_image('step1.png')],
+            },
+        )
+        self.assertRedirects(u1, reverse('services:project_detail', args=[project.pk]))
+
+        # Log second progress update (preserves first update!)
+        u2 = self.client.post(
+            reverse('services:project_add_update', args=[project.pk]),
+            {
+                'status': Project.Status.IN_PROGRESS,
+                'progress_percentage': '80',
+                'update_date': today,
+                'work_completed': 'Wiring pulled and panel mounted',
+                'current_work_description': 'Pulled copper wiring and mounted MCB distribution board.',
+                'progress_images': [_make_test_image('step2.png')],
+            },
+        )
+        self.assertRedirects(u2, reverse('services:project_detail', args=[project.pk]))
+        project.refresh_from_db()
+        self.assertEqual(project.progress_percentage, 80)
+        self.assertEqual(project.updates.count(), 2)
+
+        # Mark Ready for Review
+        review_res = self.client.post(
+            reverse('services:project_mark_ready_for_review', args=[project.pk])
+        )
+        self.assertRedirects(review_res, reverse('services:project_detail', args=[project.pk]))
+        project.refresh_from_db()
+        self.assertEqual(project.status, Project.Status.READY_FOR_REVIEW)
+        self.assertEqual(project.progress_percentage, 100)
+        self.assertFalse(project.customer_confirmed)
+
+        # Worker CANNOT confirm completion themselves
+        self.assertEqual(
+            self.client.post(reverse('services:project_confirm_completion', args=[project.pk])).status_code,
+            403,
+        )
+
+        # Customer reviews updates, photos, timeline, and confirms completion
+        self.client.force_login(self.customer)
+        detail = self.client.get(reverse('services:project_detail', args=[project.pk]))
+        self.assertContains(detail, 'Conduits laid across office walls')
+        self.assertContains(detail, 'Wiring pulled and panel mounted')
+        self.assertContains(detail, 'Marked Ready for Review')
+        self.assertContains(detail, 'Confirm Completion')
+
+        confirm_res = self.client.post(
+            reverse('services:project_confirm_completion', args=[project.pk])
+        )
+        self.assertRedirects(confirm_res, reverse('services:project_detail', args=[project.pk]))
+        project.refresh_from_db()
+        self.service_request.refresh_from_db()
+        self.assertEqual(project.status, Project.Status.COMPLETED)
+        self.assertTrue(project.customer_confirmed)
+        self.assertIsNotNone(project.completed_at)
+        self.assertEqual(self.service_request.status, ServiceRequest.Status.COMPLETED)
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.worker,
+                title='Project Completed & Confirmed',
+            ).exists()
+        )
+
+    def test_invalid_status_transitions_and_form_validation(self):
+        from .models import Project
+
+        project = self._accept_and_get_project()
+        self.client.force_login(self.worker)
+
+        # Customer cannot confirm completion while project is Not Started
+        self.client.force_login(self.customer)
+        self.client.post(reverse('services:project_confirm_completion', args=[project.pk]))
+        project.refresh_from_db()
+        self.assertEqual(project.status, Project.Status.NOT_STARTED)
+
+        # Worker cannot jump directly to COMPLETED or upload invalid image / >100%
+        self.client.force_login(self.worker)
+        bad_file = SimpleUploadedFile('bad.txt', b'not image', content_type='text/plain')
+        future_date = (timezone.localdate() + timedelta(days=2)).isoformat()
+        res = self.client.post(
+            reverse('services:project_add_update', args=[project.pk]),
+            {
+                'status': Project.Status.COMPLETED,
+                'progress_percentage': '150',
+                'update_date': future_date,
+                'work_completed': 'Done',
+                'current_work_description': 'Short',
+                'progress_images': [bad_file],
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        errors = res.context['form'].errors
+        self.assertIn('status', errors)
+        self.assertIn('progress_percentage', errors)
+        self.assertIn('update_date', errors)
+        self.assertIn('progress_images', errors)
+        self.assertEqual(project.updates.count(), 0)
+
+        # Worker cannot mark Ready for Review directly from Not Started
+        self.client.post(reverse('services:project_mark_ready_for_review', args=[project.pk]))
+        project.refresh_from_db()
+        self.assertEqual(project.status, Project.Status.NOT_STARTED)
+
+    def test_project_permissions_strictly_enforced(self):
+        project = self._accept_and_get_project()
+        self.client.logout()
+
+        # Unauthenticated redirects to login
+        res = self.client.get(reverse('services:project_detail', args=[project.pk]))
+        self.assertEqual(res.status_code, 302)
+        self.assertIn(reverse('accounts:login'), res.url)
+
+        # Other worker blocked from viewing or updating
+        self.client.force_login(self.other_worker)
+        self.assertEqual(self.client.get(reverse('services:project_detail', args=[project.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse('services:project_start', args=[project.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse('services:project_add_update', args=[project.pk])).status_code, 403)
+        self.client.logout()
+
+        # Other customer blocked from viewing or confirming completion
+        self.client.force_login(self.other_customer)
+        self.assertEqual(self.client.get(reverse('services:project_detail', args=[project.pk])).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse('services:project_confirm_completion', args=[project.pk])).status_code,
+            403,
+        )
+        self.client.logout()
+
+        # Owning customer cannot post worker progress updates
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(reverse('services:project_add_update', args=[project.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse('services:project_start', args=[project.pk])).status_code, 403)
