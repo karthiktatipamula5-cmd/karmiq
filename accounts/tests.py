@@ -1329,6 +1329,83 @@ class EmailVerificationDisabledByDefaultTests(TestCase):
         self.assertEqual(self.client.get(reverse('accounts:worker_dashboard')).status_code, 200)
 
 
+class EnsureSuperuserCommandTests(TestCase):
+    def _run_cmd(self, env_overrides):
+        from io import StringIO
+        from unittest.mock import patch
+        from django.core.management import call_command
+
+        out, err = StringIO(), StringIO()
+        with patch.dict('os.environ', env_overrides, clear=False):
+            call_command('ensure_superuser', stdout=out, stderr=err)
+        return out.getvalue(), err.getvalue()
+
+    def test_noop_when_env_vars_missing(self):
+        out, err = self._run_cmd({'DJANGO_SUPERUSER_EMAIL': '', 'DJANGO_SUPERUSER_PASSWORD': ''})
+        self.assertEqual(User.objects.count(), 0)
+        self.assertEqual(out, '')
+        self.assertEqual(err, '')
+
+    def test_creates_superuser_without_logging_password_and_is_idempotent(self):
+        secret = 'UltraStrongSuper!2027'
+        out, err = self._run_cmd({
+            'DJANGO_SUPERUSER_EMAIL': 'Admin.Boss@Example.com',
+            'DJANGO_SUPERUSER_PASSWORD': secret,
+        })
+        self.assertNotIn(secret, out)
+        self.assertNotIn(secret, err)
+        self.assertIn('created successfully', out)
+
+        admin = User.objects.get(email='admin.boss@example.com')
+        self.assertEqual(admin.username, 'admin.boss@example.com')
+        self.assertTrue(admin.is_staff)
+        self.assertTrue(admin.is_superuser)
+        self.assertTrue(admin.check_password(secret))
+
+        # Running again skips safely without crashing or changing password
+        out2, _ = self._run_cmd({
+            'DJANGO_SUPERUSER_EMAIL': 'admin.boss@example.com',
+            'DJANGO_SUPERUSER_PASSWORD': 'AnotherStrongPassword!99',
+        })
+        self.assertIn('already exists', out2)
+        admin.refresh_from_db()
+        self.assertTrue(admin.check_password(secret))
+
+    def test_never_elevates_existing_customer_or_accepts_weak_password(self):
+        customer = User.objects.create_user(
+            username='cust.safe@example.com',
+            email='cust.safe@example.com',
+            password='CustomerOriginal!9',
+        )
+        UserProfile.objects.create(
+            user=customer,
+            full_name='Normal Customer',
+            phone_number='9876543210',
+            account_type=UserProfile.AccountType.CUSTOMER,
+        )
+
+        # Existing customer email is skipped and NOT elevated
+        self._run_cmd({
+            'DJANGO_SUPERUSER_EMAIL': 'cust.safe@example.com',
+            'DJANGO_SUPERUSER_PASSWORD': 'TryToElevatePass!99',
+        })
+        customer.refresh_from_db()
+        self.assertFalse(customer.is_staff)
+        self.assertFalse(customer.is_superuser)
+        self.assertTrue(customer.check_password('CustomerOriginal!9'))
+
+        # Weak password rejected without logging the weak value
+        weak_pw = '12345'
+        out, err = self._run_cmd({
+            'DJANGO_SUPERUSER_EMAIL': 'newadmin@example.com',
+            'DJANGO_SUPERUSER_PASSWORD': weak_pw,
+        })
+        self.assertFalse(User.objects.filter(email='newadmin@example.com').exists())
+        self.assertNotIn(weak_pw, out)
+        self.assertNotIn(weak_pw, err)
+        self.assertIn('password strength', err)
+
+
 class AdminPaginationTests(TestCase):
     def setUp(self):
         from datetime import timedelta
