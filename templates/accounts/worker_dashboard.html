@@ -129,6 +129,9 @@
                                 </button>
                             {% endif %}
                         </form>
+                        <a href="{% url 'services:available_jobs' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                            <i class="bi bi-briefcase me-1"></i>Available Jobs ({{ open_jobs_count }})
+                        </a>
                         <a href="{% url 'services:home' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
                             <i class="bi bi-house me-1"></i>Back to Homepage
                         </a>

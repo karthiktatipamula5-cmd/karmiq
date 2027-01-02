@@ -5,6 +5,7 @@
 {% block content %}
 <section class="profile-section">
     <div class="container">
+        <!-- Page Header -->
         <div class="d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-3 mb-4">
             <div>
                 <span class="section-badge mb-2">
@@ -12,122 +13,351 @@
                 </span>
                 <h1 class="dashboard-title mb-1">Find Skilled Workers</h1>
                 <p class="text-muted mb-0">
-                    {% if selected_service %}
-                        Showing professionals for <strong class="text-dark">{{ selected_service }}</strong>.
+                    {% if selected_service and not selected_profession %}
+                        Showing results for <strong class="text-dark">{{ selected_service }}</strong>.
+                    {% elif selected_profession_label and selected_service %}
+                        Showing <strong class="text-dark">{{ selected_service }}</strong> professionals on KARMIQ.
+                    {% elif selected_profession_label %}
+                        Browse <strong class="text-dark">{{ selected_profession_label }}</strong> professionals on KARMIQ.
                     {% else %}
-                        Browse skilled tradespeople registered on KARMIQ.
+                        Search skilled professionals by name, profession, skills, location, or experience.
                     {% endif %}
                 </p>
             </div>
-            <a href="{% url 'services:home' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+            <a href="{% url 'services:home' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0 align-self-start align-self-md-auto">
                 <i class="bi bi-arrow-left me-1"></i>Back to Home
             </a>
         </div>
 
-        <!-- Profession Filter Pills -->
-        <div class="d-flex flex-wrap gap-2 mb-4">
+        <!-- Search & Filter Card -->
+        <form method="get" action="{% url 'workers:list' %}" class="search-filter-card mb-4" id="workerSearchForm">
+            <!-- Primary Search Row -->
+            <div class="row g-2 align-items-center">
+                <div class="col">
+                    <div class="search-input-wrap position-relative">
+                        <i class="bi bi-search search-input-icon" aria-hidden="true"></i>
+                        {{ search_form.q }}
+                    </div>
+                </div>
+                <div class="col-auto d-md-none">
+                    <button
+                        class="btn btn-outline-secondary karmiq-subtle-btn h-100"
+                        type="button"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#filterPanel"
+                        aria-expanded="{% if has_non_search_filters %}true{% else %}false{% endif %}"
+                        aria-controls="filterPanel"
+                    >
+                        <i class="bi bi-sliders"></i>
+                        <span class="visually-hidden">Toggle filters</span>
+                    </button>
+                </div>
+                <div class="col-12 col-md-auto">
+                    <button type="submit" class="btn btn-primary btn-karmiq-primary w-100 search-submit-btn">
+                        <i class="bi bi-search me-1"></i>Search
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filter Fields Row (always visible on md+, collapsible on mobile) -->
+            <div class="collapse d-md-block mt-3 {% if has_non_search_filters %}show{% endif %}" id="filterPanel">
+                <div class="filter-divider mb-3"></div>
+                <div class="row g-3 align-items-end">
+                    <div class="col-sm-6 col-lg-3">
+                        <label for="{{ search_form.profession.id_for_label }}" class="form-label filter-label">
+                            <i class="bi bi-briefcase me-1 text-primary"></i>Profession
+                        </label>
+                        {{ search_form.profession }}
+                    </div>
+
+                    <div class="col-sm-6 col-lg-3">
+                        <label for="{{ search_form.city.id_for_label }}" class="form-label filter-label">
+                            <i class="bi bi-building me-1 text-primary"></i>City
+                        </label>
+                        {{ search_form.city }}
+                        <datalist id="cityOptions">
+                            {% for city in available_cities %}
+                                <option value="{{ city }}"></option>
+                            {% endfor %}
+                        </datalist>
+                    </div>
+
+                    <div class="col-sm-6 col-lg-3">
+                        <label for="{{ search_form.locality.id_for_label }}" class="form-label filter-label">
+                            <i class="bi bi-geo-alt me-1 text-primary"></i>Area / Locality
+                        </label>
+                        {{ search_form.locality }}
+                        <datalist id="localityOptions">
+                            {% for locality in available_localities %}
+                                <option value="{{ locality }}"></option>
+                            {% endfor %}
+                        </datalist>
+                    </div>
+
+                    <div class="col-sm-6 col-lg-3">
+                        <label for="{{ search_form.experience.id_for_label }}" class="form-label filter-label">
+                            <i class="bi bi-award me-1 text-primary"></i>Experience
+                        </label>
+                        {{ search_form.experience }}
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-1">
+                    <div class="small text-muted">
+                        Combine search and filters to narrow down the right professional.
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        {% if has_active_filters or selected_service %}
+                            <a href="{% url 'workers:list' %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                <i class="bi bi-x-circle me-1"></i>Clear Filters
+                            </a>
+                        {% endif %}
+                        <button type="submit" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                            <i class="bi bi-funnel me-1"></i>Apply Filters
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>
+
+        <!-- Quick Profession Filter Pills -->
+        <div class="d-flex flex-wrap gap-2 mb-3" aria-label="Quick profession filters">
+            {% for pill in profession_pills %}
             <a
-                href="{% url 'workers:list' %}"
-                class="filter-pill {% if not selected_profession %}active{% endif %}"
-            >All</a>
-            {% for value, label in profession_choices %}
-            <a
-                href="{% url 'workers:list' %}?service={{ label|urlencode }}"
-                class="filter-pill {% if selected_profession == value %}active{% endif %}"
-            >{{ label }}</a>
+                href="{{ pill.url }}"
+                class="filter-pill {% if pill.active %}active{% endif %}"
+            >{{ pill.label }}</a>
             {% endfor %}
         </div>
 
+        <!-- Results Summary & Active Filter Chips -->
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
+            <div class="small text-muted" id="resultsSummary">
+                {% if total_count %}
+                    Showing <strong class="text-dark">{{ page_obj.start_index }}&ndash;{{ page_obj.end_index }}</strong>
+                    of <strong class="text-dark">{{ total_count }}</strong>
+                    worker{{ total_count|pluralize }}
+                {% else %}
+                    <strong class="text-dark">0</strong> workers found
+                {% endif %}
+            </div>
+
+            {% if active_filters %}
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                {% for chip in active_filters %}
+                <a href="{{ chip.remove_url }}" class="active-filter-chip" title="Remove {{ chip.label }} filter">
+                    <span class="chip-label">{{ chip.label }}:</span>
+                    <span class="chip-value">{{ chip.value }}</span>
+                    <i class="bi bi-x ms-1" aria-hidden="true"></i>
+                </a>
+                {% endfor %}
+                <a href="{% url 'workers:list' %}" class="small fw-semibold text-decoration-none ms-1">
+                    Clear all
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Worker Cards Grid -->
         {% if workers %}
         <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
             {% for worker in workers %}
             <div class="col">
-                <div class="worker-dir-card h-100 d-flex flex-column">
+                <article class="worker-dir-card h-100 d-flex flex-column">
+                    <!-- Top Identity Row -->
                     <div class="d-flex align-items-center gap-3 mb-3">
                         {% if worker.profile_picture %}
                             <img
                                 src="{{ worker.profile_picture.url }}"
                                 alt="{{ worker.full_name }}"
-                                class="profile-avatar-sm flex-shrink-0"
+                                class="profile-avatar-md flex-shrink-0"
                             >
                         {% else %}
-                            <div class="profile-avatar-placeholder profile-avatar-sm flex-shrink-0" aria-hidden="true">
+                            <div class="profile-avatar-placeholder profile-avatar-md flex-shrink-0" aria-hidden="true">
                                 {{ worker.initials }}
                             </div>
                         {% endif %}
-                        <div class="min-w-0">
-                            <h2 class="worker-dir-name text-truncate mb-0">{{ worker.full_name }}</h2>
-                            <div class="small text-primary fw-semibold">
+                        <div class="min-w-0 flex-grow-1">
+                            <h2 class="worker-dir-name text-truncate mb-1">{{ worker.full_name }}</h2>
+                            <div class="small text-primary fw-semibold mb-1">
+                                <i class="bi bi-briefcase me-1"></i>
                                 {% if worker.profession %}
                                     {{ worker.get_profession_display }}
                                 {% else %}
                                     Skilled Worker
                                 {% endif %}
                             </div>
+                            {% if worker.is_available %}
+                                <span class="availability-pill availability-available">
+                                    <span class="status-dot"></span>Available
+                                </span>
+                            {% else %}
+                                <span class="availability-pill availability-unavailable">
+                                    <span class="status-dot"></span>Unavailable
+                                </span>
+                            {% endif %}
                         </div>
                     </div>
 
-                    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-                        {% if worker.is_available %}
-                            <span class="availability-pill availability-available">
-                                <span class="status-dot"></span>Available
-                            </span>
-                        {% else %}
-                            <span class="availability-pill availability-unavailable">
-                                <span class="status-dot"></span>Unavailable
-                            </span>
-                        {% endif %}
-
-                        {% if worker.years_of_experience is not None %}
-                            <span class="small text-muted">
-                                {{ worker.years_of_experience }} yr{{ worker.years_of_experience|pluralize }} exp
-                            </span>
-                        {% endif %}
+                    <!-- Meta Info: Experience & Location -->
+                    <div class="worker-meta-list small mb-3">
+                        <div class="d-flex align-items-center gap-2 text-muted mb-1">
+                            <i class="bi bi-award text-primary flex-shrink-0"></i>
+                            {% if worker.years_of_experience is not None %}
+                                <span>
+                                    <strong class="text-dark fw-semibold">{{ worker.years_of_experience }}</strong>
+                                    year{{ worker.years_of_experience|pluralize }} experience
+                                </span>
+                            {% else %}
+                                <span>Experience not specified</span>
+                            {% endif %}
+                        </div>
+                        <div class="d-flex align-items-center gap-2 text-muted">
+                            <i class="bi bi-geo-alt text-primary flex-shrink-0"></i>
+                            {% if worker.city or worker.area_locality %}
+                                <span class="text-truncate">
+                                    {% if worker.area_locality %}{{ worker.area_locality }}{% endif %}{% if worker.area_locality and worker.city %}, {% endif %}{% if worker.city %}{{ worker.city }}{% endif %}
+                                </span>
+                            {% else %}
+                                <span>Location not specified</span>
+                            {% endif %}
+                        </div>
                     </div>
 
-                    {% if worker.city or worker.area_locality %}
-                    <p class="small text-muted mb-2">
-                        <i class="bi bi-geo-alt me-1"></i>
-                        {% if worker.area_locality %}{{ worker.area_locality }}{% endif %}{% if worker.area_locality and worker.city %}, {% endif %}{% if worker.city %}{{ worker.city }}{% endif %}
+                    <!-- Short Description -->
+                    <p class="worker-dir-desc mb-3">
+                        {% if worker.description %}
+                            {{ worker.description|truncatewords:22 }}
+                        {% else %}
+                            <span class="fst-italic text-muted">No description added yet.</span>
+                        {% endif %}
                     </p>
-                    {% endif %}
 
+                    <!-- Skills -->
                     {% if worker.skill_list %}
                     <div class="d-flex flex-wrap gap-1 mb-3">
-                        {% for skill in worker.skill_list|slice:":3" %}
+                        {% for skill in worker.skill_list|slice:":4" %}
                             <span class="info-chip info-chip-xs">{{ skill }}</span>
                         {% endfor %}
+                        {% if worker.skill_list|length > 4 %}
+                            <span class="info-chip info-chip-xs info-chip-soft">+{{ worker.skill_list|length|add:"-4" }} more</span>
+                        {% endif %}
                     </div>
                     {% endif %}
 
-                    <a
-                        href="{% url 'workers:profile_detail' worker.pk %}"
-                        class="btn btn-outline-primary btn-karmiq-outline btn-sm mt-auto w-100"
-                    >
-                        View Profile
-                    </a>
-                </div>
+                    <!-- Footer Actions -->
+                    <div class="worker-card-footer mt-auto pt-3">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                            {% if worker.portfolio_count %}
+                                <span class="small text-muted">
+                                    <i class="bi bi-images text-primary me-1"></i>
+                                    {{ worker.portfolio_count }} completed project{{ worker.portfolio_count|pluralize }}
+                                </span>
+                            {% else %}
+                                <span class="small text-muted">
+                                    <i class="bi bi-images me-1"></i>No portfolio projects yet
+                                </span>
+                            {% endif %}
+                        </div>
+                        <a
+                            href="{% url 'workers:profile_detail' worker.pk %}"
+                            class="btn btn-primary btn-karmiq-primary btn-sm w-100"
+                        >
+                            View Profile
+                            <i class="bi bi-arrow-right ms-1"></i>
+                        </a>
+                    </div>
+                </article>
             </div>
             {% endfor %}
         </div>
-        {% else %}
-        <div class="placeholder-card mx-auto text-center">
-            <div class="icon-chip accent-blue mx-auto mb-3">
-                <i class="bi bi-people"></i>
-            </div>
-            <h2 class="placeholder-title fs-4 mb-2">No workers listed yet</h2>
-            <p class="placeholder-text mb-4">
-                {% if selected_service %}
-                    No profiles match <strong>{{ selected_service }}</strong> right now. Try browsing all categories.
+
+        <!-- Pagination -->
+        {% if page_obj.has_other_pages %}
+        <nav aria-label="Worker directory pagination" class="mt-5">
+            <ul class="pagination karmiq-pagination justify-content-center flex-wrap gap-1 mb-0">
+                {% if page_obj.has_previous %}
+                    <li class="page-item">
+                        <a
+                            class="page-link"
+                            href="?{% if filter_query_string %}{{ filter_query_string }}&amp;{% endif %}page={{ page_obj.previous_page_number }}"
+                            aria-label="Previous page"
+                        >
+                            <i class="bi bi-chevron-left me-1"></i>Previous
+                        </a>
+                    </li>
                 {% else %}
-                    Once workers register and complete their profiles, they will appear here.
+                    <li class="page-item disabled">
+                        <span class="page-link"><i class="bi bi-chevron-left me-1"></i>Previous</span>
+                    </li>
                 {% endif %}
-            </p>
-            {% if selected_service %}
+
+                {% for num in page_numbers %}
+                    {% if num == page_obj.paginator.ELLIPSIS %}
+                        <li class="page-item disabled">
+                            <span class="page-link border-0 bg-transparent">&hellip;</span>
+                        </li>
+                    {% elif num == page_obj.number %}
+                        <li class="page-item active" aria-current="page">
+                            <span class="page-link">{{ num }}</span>
+                        </li>
+                    {% else %}
+                        <li class="page-item">
+                            <a
+                                class="page-link"
+                                href="?{% if filter_query_string %}{{ filter_query_string }}&amp;{% endif %}page={{ num }}"
+                            >{{ num }}</a>
+                        </li>
+                    {% endif %}
+                {% endfor %}
+
+                {% if page_obj.has_next %}
+                    <li class="page-item">
+                        <a
+                            class="page-link"
+                            href="?{% if filter_query_string %}{{ filter_query_string }}&amp;{% endif %}page={{ page_obj.next_page_number }}"
+                            aria-label="Next page"
+                        >
+                            Next<i class="bi bi-chevron-right ms-1"></i>
+                        </a>
+                    </li>
+                {% else %}
+                    <li class="page-item disabled">
+                        <span class="page-link">Next<i class="bi bi-chevron-right ms-1"></i></span>
+                    </li>
+                {% endif %}
+            </ul>
+        </nav>
+        {% endif %}
+
+        {% else %}
+        <!-- Empty State -->
+        <div class="placeholder-card mx-auto text-center my-4">
+            <div class="icon-chip accent-blue mx-auto mb-3">
+                <i class="bi {% if has_active_filters %}bi-search{% else %}bi-people{% endif %}"></i>
+            </div>
+            {% if has_active_filters %}
+                <h2 class="placeholder-title fs-4 mb-2">No matching workers found</h2>
+                <p class="placeholder-text mb-4">
+                    We couldn't find any workers matching your current search or filters.
+                    Try adjusting your keywords, location, or experience criteria.
+                </p>
+                <a href="{% url 'workers:list' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    <i class="bi bi-x-circle me-1"></i>Clear Filters
+                </a>
+            {% elif selected_service %}
+                <h2 class="placeholder-title fs-4 mb-2">No workers found</h2>
+                <p class="placeholder-text mb-4">
+                    No profiles match <strong>{{ selected_service }}</strong> right now. Try browsing all categories.
+                </p>
                 <a href="{% url 'workers:list' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
                     View All Categories
                 </a>
             {% else %}
+                <h2 class="placeholder-title fs-4 mb-2">No workers listed yet</h2>
+                <p class="placeholder-text mb-4">
+                    Once skilled workers register on KARMIQ, they will appear here.
+                </p>
                 <a href="{% url 'accounts:register' %}?role=worker" class="btn btn-primary btn-karmiq-primary btn-sm">
                     Join as a Worker
                 </a>

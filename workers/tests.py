@@ -483,3 +483,460 @@ class WorkPortfolioTests(TestCase):
         project.refresh_from_db()
         self.assertEqual(project.title, 'Protected Project')
         self.assertTrue(PortfolioProject.objects.filter(pk=project.pk).exists())
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
+class FindWorkersTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TEMP_MEDIA_ROOT, ignore_errors=True)
+
+    def setUp(self):
+        self.customer = self._create_user(
+            full_name='Priya Customer',
+            email='priya.find@example.com',
+            account_type=UserProfile.AccountType.CUSTOMER,
+            create_worker_profile=False,
+        )
+        # Stray WorkerProfile accidentally attached to a customer account must NEVER appear.
+        self.customer_with_stray_wp = self._create_user(
+            full_name='Ghost Customer',
+            email='ghost.customer@example.com',
+            account_type=UserProfile.AccountType.CUSTOMER,
+            create_worker_profile=True,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            city='Bengaluru',
+            area_locality='Indiranagar',
+            skills='Wiring, Lighting',
+            years_of_experience=8,
+            description='Should never be displayed as a worker.',
+        )
+        # Inactive worker must NEVER appear.
+        self.inactive_worker = self._create_user(
+            full_name='Inactive Worker',
+            email='inactive.worker@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            is_active=False,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            city='Bengaluru',
+            skills='Wiring',
+            years_of_experience=10,
+        )
+
+        # Valid workers across all 7 professions, cities, localities, and experience levels.
+        self.electrician = self._create_user(
+            full_name='Aarav Sharma',
+            email='aarav.find@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.ELECTRICIAN,
+            skills='Wiring, Panel Upgrades, LED Lighting, Solar, Inverter Setup',
+            years_of_experience=7,
+            city='Bengaluru',
+            area_locality='Indiranagar',
+            description='Licensed residential and commercial electrician focused on clean safety-compliant work.',
+            with_picture=True,
+        )
+        self.plumber = self._create_user(
+            full_name='Vikram Rao',
+            email='vikram.find@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PLUMBER,
+            skills='Pipe Fitting, Leak Repair, Bathroom Fixtures',
+            years_of_experience=3,
+            city='Bengaluru',
+            area_locality='Koramangala',
+            description='Fast and dependable plumbing repairs for apartments and villas.',
+        )
+        self.carpenter = self._create_user(
+            full_name='Suresh Kumar',
+            email='suresh.find@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.CARPENTER,
+            skills='Modular Kitchen, Wardrobes, Door Fitting',
+            years_of_experience=12,
+            city='Mumbai',
+            area_locality='Andheri West',
+            description='Custom teakwood furniture maker and interior carpentry specialist.',
+        )
+        self.painter = self._create_user(
+            full_name='Neha Joshi',
+            email='neha.find@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.PAINTER,
+            skills='Interior Painting, Texture Walls, Waterproofing',
+            years_of_experience=5,
+            city='Pune',
+            area_locality='Baner',
+            description='Detail-oriented wall finishing and modern matte painting.',
+        )
+        self.ac_tech = self._create_user(
+            full_name='Imran Khan',
+            email='imran.find@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.AC_TECHNICIAN,
+            skills='Split AC Servicing, Gas Refilling, Duct Cleaning',
+            years_of_experience=4,
+            city='Bengaluru',
+            area_locality='Indiranagar',
+            description='Certified cooling technician covering split and central AC units.',
+        )
+        self.designer = self._create_user(
+            full_name='Ananya Mehta',
+            email='ananya.find@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.INTERIOR_DESIGNER,
+            skills='Space Planning, Lighting Design, 3D Layouts',
+            years_of_experience=9,
+            city='Mumbai',
+            area_locality='Bandra',
+            description='Contemporary residential interior designer creating calm functional homes.',
+        )
+        self.other_worker = self._create_user(
+            full_name='Ramesh Nair',
+            email='ramesh.find@example.com',
+            account_type=UserProfile.AccountType.WORKER,
+            profession=WorkerProfile.Profession.OTHER,
+            skills='False Ceiling, Partition Work',
+            years_of_experience=None,
+            city='Delhi',
+            area_locality='Saket',
+            description='Specialist in drywall partitions and acoustic ceilings.',
+        )
+
+    def _create_user(
+        self,
+        full_name,
+        email,
+        account_type,
+        is_active=True,
+        create_worker_profile=None,
+        profession='',
+        skills='',
+        years_of_experience=None,
+        city='',
+        area_locality='',
+        description='',
+        with_picture=False,
+    ):
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password='SafeFindPassword!1',
+            first_name=full_name.split(' ', 1)[0],
+            last_name=full_name.split(' ', 1)[1] if ' ' in full_name else '',
+            is_active=is_active,
+        )
+        UserProfile.objects.create(
+            user=user,
+            full_name=full_name,
+            phone_number='9876543210',
+            account_type=account_type,
+        )
+        if create_worker_profile is None:
+            create_worker_profile = account_type == UserProfile.AccountType.WORKER
+        if create_worker_profile:
+            WorkerProfile.objects.create(
+                user=user,
+                profile_picture=_make_test_image('pic.png') if with_picture else None,
+                profession=profession,
+                skills=skills,
+                years_of_experience=years_of_experience,
+                city=city,
+                area_locality=area_locality,
+                description=description,
+            )
+        return user
+
+    def test_only_valid_active_workers_are_displayed(self):
+        self.client.force_login(self.customer)
+        response = self.client.get(reverse('workers:list'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['total_count'], 7)
+
+        # Valid workers appear
+        for name in [
+            'Aarav Sharma',
+            'Vikram Rao',
+            'Suresh Kumar',
+            'Neha Joshi',
+            'Imran Khan',
+            'Ananya Mehta',
+            'Ramesh Nair',
+        ]:
+            self.assertContains(response, name)
+
+        # Customer accounts and inactive worker must NEVER appear
+        self.assertNotContains(response, 'Priya Customer')
+        self.assertNotContains(response, 'Ghost Customer')
+        self.assertNotContains(response, 'Inactive Worker')
+
+        # Public detail page also blocks stray customer WorkerProfile and inactive worker
+        self.assertEqual(
+            self.client.get(
+                reverse('workers:profile_detail', args=[self.customer_with_stray_wp.worker_profile.pk])
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse('workers:profile_detail', args=[self.inactive_worker.worker_profile.pk])
+            ).status_code,
+            404,
+        )
+
+    def test_search_by_name_profession_and_skills(self):
+        url = reverse('workers:list')
+
+        # Search by worker name (case-insensitive)
+        res = self.client.get(url, {'q': 'aarav'})
+        self.assertEqual(res.context['total_count'], 1)
+        self.assertContains(res, 'Aarav Sharma')
+
+        # Search by profession display label
+        res = self.client.get(url, {'q': 'AC Technician'})
+        self.assertEqual(res.context['total_count'], 1)
+        self.assertContains(res, 'Imran Khan')
+
+        # Search by plural profession alias
+        res = self.client.get(url, {'q': 'Electricians'})
+        self.assertEqual(res.context['total_count'], 1)
+        self.assertContains(res, 'Aarav Sharma')
+
+        # Search by raw profession key
+        res = self.client.get(url, {'q': 'interior_designer'})
+        self.assertEqual(res.context['total_count'], 1)
+        self.assertContains(res, 'Ananya Mehta')
+
+        # Search by skills (case-insensitive substring)
+        res = self.client.get(url, {'q': 'leak repair'})
+        self.assertEqual(res.context['total_count'], 1)
+        self.assertContains(res, 'Vikram Rao')
+
+        # Search by location (city and locality via main search box)
+        res_city = self.client.get(url, {'q': 'Pune'})
+        self.assertEqual(res_city.context['total_count'], 1)
+        self.assertContains(res_city, 'Neha Joshi')
+
+        res_locality = self.client.get(url, {'q': 'Bandra'})
+        self.assertEqual(res_locality.context['total_count'], 1)
+        self.assertContains(res_locality, 'Ananya Mehta')
+
+    def test_profession_filters_all_seven_and_legacy_service_param(self):
+        url = reverse('workers:list')
+        expected = {
+            WorkerProfile.Profession.ELECTRICIAN: 'Aarav Sharma',
+            WorkerProfile.Profession.PLUMBER: 'Vikram Rao',
+            WorkerProfile.Profession.CARPENTER: 'Suresh Kumar',
+            WorkerProfile.Profession.PAINTER: 'Neha Joshi',
+            WorkerProfile.Profession.AC_TECHNICIAN: 'Imran Khan',
+            WorkerProfile.Profession.INTERIOR_DESIGNER: 'Ananya Mehta',
+            WorkerProfile.Profession.OTHER: 'Ramesh Nair',
+        }
+        for prof_key, expected_name in expected.items():
+            res = self.client.get(url, {'profession': prof_key})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.context['total_count'], 1)
+            self.assertContains(res, expected_name)
+
+        # Backwards-compatible ?service=AC Technicians
+        legacy_res = self.client.get(url, {'service': 'AC Technicians'})
+        self.assertEqual(legacy_res.context['total_count'], 1)
+        self.assertContains(legacy_res, 'Imran Khan')
+
+    def test_location_filters_city_and_locality(self):
+        url = reverse('workers:list')
+
+        city_res = self.client.get(url, {'city': 'bengaluru'})
+        self.assertEqual(city_res.context['total_count'], 3)
+        self.assertContains(city_res, 'Aarav Sharma')
+        self.assertContains(city_res, 'Vikram Rao')
+        self.assertContains(city_res, 'Imran Khan')
+
+        locality_res = self.client.get(url, {'locality': 'indiranagar'})
+        self.assertEqual(locality_res.context['total_count'], 2)
+        self.assertContains(locality_res, 'Aarav Sharma')
+        self.assertContains(locality_res, 'Imran Khan')
+        self.assertNotContains(locality_res, 'Vikram Rao')
+
+        combined_res = self.client.get(url, {'city': 'Mumbai', 'locality': 'Bandra'})
+        self.assertEqual(combined_res.context['total_count'], 1)
+        self.assertContains(combined_res, 'Ananya Mehta')
+
+    def test_experience_filter_and_invalid_input(self):
+        url = reverse('workers:list')
+
+        # 5+ yrs: Aarav (7), Suresh (12), Neha (5), Ananya (9). Excludes NULL (Ramesh).
+        res_5 = self.client.get(url, {'experience': '5'})
+        self.assertEqual(res_5.context['total_count'], 4)
+        self.assertContains(res_5, 'Aarav Sharma')
+        self.assertContains(res_5, 'Suresh Kumar')
+        self.assertContains(res_5, 'Neha Joshi')
+        self.assertContains(res_5, 'Ananya Mehta')
+        self.assertNotContains(res_5, 'Imran Khan')
+        self.assertNotContains(res_5, 'Ramesh Nair')
+
+        # 10+ yrs: Suresh (12) only
+        res_10 = self.client.get(url, {'experience': '10'})
+        self.assertEqual(res_10.context['total_count'], 1)
+        self.assertContains(res_10, 'Suresh Kumar')
+
+        # Arbitrary valid integer (4+ yrs) reflected in select choices
+        res_4 = self.client.get(url, {'experience': '4'})
+        self.assertEqual(res_4.context['total_count'], 5)
+        self.assertContains(res_4, '4+ years')
+
+        # Non-numeric experience ignored safely
+        res_bad = self.client.get(url, {'experience': 'abc'})
+        self.assertEqual(res_bad.status_code, 200)
+        self.assertEqual(res_bad.context['total_count'], 7)
+
+    def test_combined_filters_and_clear_filters(self):
+        url = reverse('workers:list')
+        res = self.client.get(
+            url,
+            {
+                'q': 'wiring',
+                'profession': WorkerProfile.Profession.ELECTRICIAN,
+                'city': 'Bengaluru',
+                'locality': 'Indiranagar',
+                'experience': '5',
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.context['total_count'], 1)
+        self.assertContains(res, 'Aarav Sharma')
+        self.assertContains(res, 'Clear Filters')
+        self.assertEqual(len(res.context['active_filters']), 5)
+
+    def test_worker_card_details_and_view_profile_with_portfolio(self):
+        from .models import PortfolioProject
+        project = PortfolioProject.objects.create(
+            worker_profile=self.electrician.worker_profile,
+            title='Smart Home Panel Upgrade',
+            description='Replaced main distribution board and installed smart surge relays.',
+            category=WorkerProfile.Profession.ELECTRICIAN,
+            location='Indiranagar, Bengaluru',
+            completion_date='2026-10-12',
+            cover_image=_make_test_image('panel_cover.png'),
+        )
+
+        self.client.force_login(self.customer)
+        list_res = self.client.get(reverse('workers:list'), {'q': 'Aarav'})
+        wp = self.electrician.worker_profile
+        self.assertContains(list_res, wp.profile_picture.url)
+        self.assertContains(list_res, 'Aarav Sharma')
+        self.assertContains(list_res, 'Electrician')
+        self.assertContains(list_res, 'Wiring')
+        self.assertContains(list_res, 'Panel Upgrades')
+        self.assertContains(list_res, '+1 more')
+        self.assertContains(list_res, '7')
+        self.assertContains(list_res, 'Indiranagar, Bengaluru')
+        self.assertContains(list_res, 'Licensed residential and commercial electrician')
+        self.assertContains(list_res, '1 completed project')
+        self.assertContains(list_res, reverse('workers:profile_detail', args=[wp.pk]))
+
+        # Clicking View Profile shows the existing portfolio project read-only
+        detail_res = self.client.get(reverse('workers:profile_detail', args=[wp.pk]))
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertContains(detail_res, 'Smart Home Panel Upgrade')
+        self.assertContains(detail_res, reverse('workers:portfolio_detail', args=[project.pk]))
+        self.assertNotContains(detail_res, reverse('workers:profile_edit', args=[wp.pk]))
+        self.assertNotContains(detail_res, reverse('workers:portfolio_edit', args=[project.pk]))
+
+    def test_empty_search_results_shows_clear_filters(self):
+        res = self.client.get(reverse('workers:list'), {'q': 'NonExistentSkillXYZ'})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.context['total_count'], 0)
+        self.assertContains(res, 'No matching workers found')
+        self.assertContains(res, 'Clear Filters')
+
+    def test_pagination_and_query_preservation(self):
+        # Add 5 more electricians -> total 12 valid workers (7 existing + 5 new)
+        for i in range(5):
+            self._create_user(
+                full_name=f'Extra Electrician {i}',
+                email=f'extra.elec{i}@example.com',
+                account_type=UserProfile.AccountType.WORKER,
+                profession=WorkerProfile.Profession.ELECTRICIAN,
+                city='Bengaluru',
+                skills='Wiring',
+                years_of_experience=2,
+            )
+
+        url = reverse('workers:list')
+        page1 = self.client.get(url)
+        self.assertEqual(page1.status_code, 200)
+        self.assertEqual(page1.context['total_count'], 12)
+        self.assertEqual(len(page1.context['workers']), 9)
+        self.assertTrue(page1.context['page_obj'].has_next())
+
+        page2 = self.client.get(url, {'page': '2'})
+        self.assertEqual(page2.status_code, 200)
+        self.assertEqual(len(page2.context['workers']), 3)
+        self.assertTrue(page2.context['page_obj'].has_previous())
+
+        # Invalid & out-of-range pages handled cleanly
+        self.assertEqual(self.client.get(url, {'page': 'abc'}).context['page_obj'].number, 1)
+        self.assertEqual(self.client.get(url, {'page': '99'}).context['page_obj'].number, 2)
+
+        # Ensure filters persist in pagination URLs when more than 9 match
+        for i in range(5):
+            self._create_user(
+                full_name=f'More Electrician {i}',
+                email=f'more.elec{i}@example.com',
+                account_type=UserProfile.AccountType.WORKER,
+                profession=WorkerProfile.Profession.ELECTRICIAN,
+                city='Bengaluru',
+                skills='Wiring',
+                years_of_experience=4,
+            )
+        filtered_page1 = self.client.get(
+            url,
+            {'profession': WorkerProfile.Profession.ELECTRICIAN, 'city': 'Bengaluru'},
+        )
+        self.assertEqual(filtered_page1.context['total_count'], 11)
+        self.assertContains(filtered_page1, 'profession=electrician')
+        self.assertContains(filtered_page1, 'city=Bengaluru')
+        self.assertContains(filtered_page1, 'page=2')
+
+    def test_customer_and_worker_access_permissions(self):
+        wp = self.electrician.worker_profile
+
+        # Customer can browse & view, cannot edit
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(reverse('workers:list')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('workers:profile_detail', args=[wp.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('workers:profile_edit', args=[wp.pk])).status_code, 403)
+        self.client.logout()
+
+        # Another worker can browse & view, cannot edit someone else's profile
+        self.client.force_login(self.plumber)
+        self.assertEqual(self.client.get(reverse('workers:list')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('workers:profile_detail', args=[wp.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('workers:profile_edit', args=[wp.pk])).status_code, 403)
+
+    def test_contact_options_respect_availability_and_ownership(self):
+        wp = self.electrician.worker_profile
+
+        # Customer sees Call / Email options when worker is Available
+        self.client.force_login(self.customer)
+        res_avail = self.client.get(reverse('workers:profile_detail', args=[wp.pk]))
+        self.assertContains(res_avail, 'Call Worker')
+        self.assertContains(res_avail, 'Send Email')
+        self.assertContains(res_avail, 'mailto:aarav.find@example.com')
+
+        # Owner does NOT see Call / Email self-contact buttons
+        self.client.force_login(self.electrician)
+        res_owner = self.client.get(reverse('workers:profile_detail', args=[wp.pk]))
+        self.assertNotContains(res_owner, 'Call Worker')
+        self.assertNotContains(res_owner, 'Send Email')
+
+        # When worker is Unavailable, customer sees unavailable notice instead of contact buttons
+        wp.availability_status = WorkerProfile.AvailabilityStatus.UNAVAILABLE
+        wp.save(update_fields=['availability_status'])
+        self.client.force_login(self.customer)
+        res_unavail = self.client.get(reverse('workers:profile_detail', args=[wp.pk]))
+        self.assertNotContains(res_unavail, 'Call Worker')
+        self.assertNotContains(res_unavail, 'Send Email')
+        self.assertContains(res_unavail, 'currently marked')

@@ -56,6 +56,23 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{% url 'services:home' %}#services">Services</a>
                     </li>
+                    {% if user.is_authenticated and user.profile %}
+                        {% if user.profile.is_customer %}
+                        <li class="nav-item">
+                            <a
+                                class="nav-link {% if request.resolver_match.url_name == 'request_list' or request.resolver_match.url_name == 'request_create' %}active{% endif %}"
+                                href="{% url 'services:request_list' %}"
+                            >My Requests</a>
+                        </li>
+                        {% elif user.profile.is_worker %}
+                        <li class="nav-item">
+                            <a
+                                class="nav-link {% if request.resolver_match.url_name == 'available_jobs' %}active{% endif %}"
+                                href="{% url 'services:available_jobs' %}"
+                            >Available Jobs</a>
+                        </li>
+                        {% endif %}
+                    {% endif %}
                 </ul>
 
                 <div class="d-flex align-items-center gap-2 pt-2 pt-lg-0">

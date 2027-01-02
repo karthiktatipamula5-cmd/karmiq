@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+
+{% block title %}My Service Requests — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="dashboard-section">
+    <div class="container">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4">
+            <div>
+                <span class="section-badge mb-2">
+                    <i class="bi bi-clipboard-check me-1"></i>Customer Requests
+                </span>
+                <h1 class="dashboard-title mb-1">My Service Requests</h1>
+                <p class="text-muted mb-0">
+                    Track your posted jobs, review status updates, and manage open requests.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                <a href="{% url 'accounts:customer_dashboard' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                    <i class="bi bi-speedometer2 me-1"></i>Dashboard
+                </a>
+                <a href="{% url 'services:request_create' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    <i class="bi bi-plus-lg me-1"></i>Post a Service Request
+                </a>
+            </div>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value">{{ stats.total }}</div>
+                    <div class="stat-label">Total Requests</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value text-primary">{{ stats.open }}</div>
+                    <div class="stat-label">Open</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value text-warning">{{ stats.in_progress }}</div>
+                    <div class="stat-label">Active Jobs</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-tile">
+                    <div class="stat-value text-success">{{ stats.completed }}</div>
+                    <div class="stat-label">Completed</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Status Filter Pills -->
+        <div class="d-flex flex-wrap gap-2 mb-4" aria-label="Filter requests by status">
+            <a
+                href="{% url 'services:request_list' %}"
+                class="filter-pill {% if not selected_status %}active{% endif %}"
+            >All</a>
+            {% for value, label in status_choices %}
+            <a
+                href="{% url 'services:request_list' %}?status={{ value }}"
+                class="filter-pill {% if selected_status == value %}active{% endif %}"
+            >{{ label }}</a>
+            {% endfor %}
+        </div>
+
+        {% if service_requests %}
+        <div class="row row-cols-1 row-cols-md-2 g-4">
+            {% for req in service_requests %}
+            <div class="col">
+                <article class="request-card h-100 d-flex flex-column">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <span class="info-chip info-chip-xs">
+                            <i class="bi bi-briefcase me-1"></i>{{ req.get_profession_required_display }}
+                        </span>
+                        <span class="request-status-pill {{ req.status_style }}">
+                            {{ req.get_status_display }}
+                        </span>
+                    </div>
+
+                    <h2 class="request-card-title mb-2">
+                        <a href="{% url 'services:request_detail' req.pk %}" class="text-decoration-none text-dark">
+                            {{ req.title }}
+                        </a>
+                    </h2>
+
+                    <p class="request-card-desc mb-3">{{ req.description|truncatewords:24 }}</p>
+
+                    <div class="worker-meta-list small mb-3">
+                        <div class="d-flex flex-wrap gap-x-3 gap-y-1 row-gap-1 column-gap-3 text-muted">
+                            <span>
+                                <i class="bi bi-geo-alt text-primary me-1"></i>{{ req.locality }}, {{ req.city }}
+                            </span>
+                            <span>
+                                <i class="bi bi-calendar-event text-primary me-1"></i>Due {{ req.preferred_completion_date|date:"M d, Y" }}
+                            </span>
+                            {% if req.estimated_budget %}
+                            <span>
+                                <i class="bi bi-currency-rupee text-primary me-1"></i>&#8377;{{ req.estimated_budget|floatformat:"0" }} est.
+                            </span>
+                            {% endif %}
+                            <span>
+                                <i class="bi bi-chat-left-text text-primary me-1"></i>{{ req.quotations_count }} quotation{{ req.quotations_count|pluralize }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 mt-auto pt-2 border-top">
+                        <a href="{% url 'services:request_detail' req.pk %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-grow-1">
+                            View Details
+                        </a>
+                        {% if req.can_edit %}
+                            <a href="{% url 'services:request_edit' req.pk %}" class="btn btn-outline-secondary btn-sm karmiq-subtle-btn">
+                                Edit
+                            </a>
+                        {% endif %}
+                        {% if req.can_delete %}
+                            <a href="{% url 'services:request_delete' req.pk %}" class="btn btn-outline-danger btn-sm karmiq-subtle-btn">
+                                Delete
+                            </a>
+                        {% endif %}
+                    </div>
+                </article>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="placeholder-card mx-auto text-center my-4">
+            <div class="icon-chip accent-blue mx-auto mb-3">
+                <i class="bi bi-clipboard-plus"></i>
+            </div>
+            {% if selected_status %}
+                <h2 class="placeholder-title fs-4 mb-2">No requests match this status</h2>
+                <p class="placeholder-text mb-4">
+                    Try switching back to all requests to view your complete history.
+                </p>
+                <a href="{% url 'services:request_list' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    View All Requests
+                </a>
+            {% else %}
+                <h2 class="placeholder-title fs-4 mb-2">No service requests yet</h2>
+                <p class="placeholder-text mb-4">
+                    Post your first service request with details and photos so skilled workers can find your job.
+                </p>
+                <a href="{% url 'services:request_create' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                    <i class="bi bi-plus-lg me-1"></i>Post a Service Request
+                </a>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

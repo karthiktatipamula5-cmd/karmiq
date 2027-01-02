@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
+from services.models import ServiceRequest
 from services.views import SERVICE_CATEGORIES
 from workers.models import WorkerProfile
 
@@ -85,12 +86,18 @@ def worker_dashboard(request):
     """Worker-only dashboard."""
     worker_profile, _ = WorkerProfile.objects.get_or_create(user=request.user)
     portfolio_projects = worker_profile.portfolio_projects.prefetch_related('images')
+    open_jobs_count = ServiceRequest.objects.filter(
+        status__in=ServiceRequest.DISCOVERABLE_STATUSES,
+        customer__is_active=True,
+        customer__profile__account_type=UserProfile.AccountType.CUSTOMER,
+    ).count()
     context = {
         'profile': request.user.profile,
         'email': request.user.email,
         'worker_profile': worker_profile,
         'completion': worker_profile.completion_details,
         'portfolio_projects': portfolio_projects,
+        'open_jobs_count': open_jobs_count,
     }
     return render(request, 'accounts/worker_dashboard.html', context)
 
@@ -98,9 +105,16 @@ def worker_dashboard(request):
 @customer_required
 def customer_dashboard(request):
     """Customer-only dashboard."""
+    all_requests = ServiceRequest.objects.filter(customer=request.user)
+    request_stats = {
+        'total': all_requests.count(),
+        'open': all_requests.filter(status=ServiceRequest.Status.OPEN).count(),
+    }
     context = {
         'profile': request.user.profile,
         'email': request.user.email,
         'service_categories': SERVICE_CATEGORIES,
+        'recent_requests': all_requests[:3],
+        'request_stats': request_stats,
     }
     return render(request, 'accounts/customer_dashboard.html', context)

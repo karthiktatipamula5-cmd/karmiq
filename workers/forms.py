@@ -59,6 +59,69 @@ class MultipleFileField(forms.FileField):
         return [single_file_clean(data, initial)]
 
 
+EXPERIENCE_FILTER_CHOICES = [
+    ('', 'Any Experience'),
+    ('1', '1+ years'),
+    ('2', '2+ years'),
+    ('3', '3+ years'),
+    ('5', '5+ years'),
+    ('10', '10+ years'),
+]
+
+
+class WorkerSearchForm(forms.Form):
+    """Server-side search and filter form for the Find Workers directory."""
+
+    q = forms.CharField(
+        label='Search',
+        required=False,
+        max_length=150,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control search-input',
+            'placeholder': 'Search by name, profession, skill, or location (e.g., Aarav, Wiring, Bengaluru)',
+            'aria-label': 'Search workers by name, profession, skills, or location',
+        }),
+    )
+    profession = forms.ChoiceField(
+        label='Profession',
+        required=False,
+        choices=[('', 'All Professions')] + list(WorkerProfile.Profession.choices),
+        widget=forms.Select(attrs={
+            'class': 'form-select',
+        }),
+    )
+    city = forms.CharField(
+        label='City',
+        required=False,
+        max_length=100,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Any city',
+            'list': 'cityOptions',
+            'autocomplete': 'off',
+        }),
+    )
+    locality = forms.CharField(
+        label='Locality',
+        required=False,
+        max_length=150,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Any locality / area',
+            'list': 'localityOptions',
+            'autocomplete': 'off',
+        }),
+    )
+    experience = forms.ChoiceField(
+        label='Experience',
+        required=False,
+        choices=EXPERIENCE_FILTER_CHOICES,
+        widget=forms.Select(attrs={
+            'class': 'form-select',
+        }),
+    )
+
+
 class WorkerProfileForm(forms.ModelForm):
     """Form for workers to update their WorkerProfile plus shared account fields.
 

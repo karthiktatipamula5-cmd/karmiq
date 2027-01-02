@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_edit %}Edit Service Request{% else %}Post a Service Request{% endif %} — KARMIQ{% endblock %}
+
+{% block content %}
+<section class="profile-section">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-9">
+                <!-- Header -->
+                <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-4">
+                    <div>
+                        <span class="section-badge mb-2">
+                            <i class="bi bi-clipboard-plus me-1"></i>Service Request
+                        </span>
+                        <h1 class="dashboard-title mb-1">
+                            {% if is_edit %}Edit Service Request{% else %}Post a Service Request{% endif %}
+                        </h1>
+                        <p class="text-muted small mb-0">
+                            Describe the work you need so skilled workers can understand the job clearly.
+                        </p>
+                    </div>
+                    <a href="{% url 'services:request_list' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm flex-shrink-0">
+                        <i class="bi bi-arrow-left me-1"></i>My Requests
+                    </a>
+                </div>
+
+                {% if form.non_field_errors %}
+                <div class="alert alert-danger karmiq-alert mb-4" role="alert">
+                    {% for error in form.non_field_errors %}
+                        <div>{{ error }}</div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <form method="post" enctype="multipart/form-data" novalidate class="dashboard-card mb-4">
+                    {% csrf_token %}
+
+                    <!-- Work Information -->
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-card-text text-primary me-2"></i>Work Details
+                    </h2>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-8">
+                            <label for="{{ form.title.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.title.label }}
+                            </label>
+                            {{ form.title }}
+                            {% for error in form.title.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="{{ form.profession_required.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.profession_required.label }}
+                            </label>
+                            {{ form.profession_required }}
+                            {% for error in form.profession_required.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-12">
+                            <label for="{{ form.description.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.description.label }}
+                            </label>
+                            {{ form.description }}
+                            {% for error in form.description.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4 border-subtle">
+
+                    <!-- Location -->
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-geo-alt text-primary me-2"></i>Work Location
+                    </h2>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label for="{{ form.city.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.city.label }}
+                            </label>
+                            {{ form.city }}
+                            {% for error in form.city.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="{{ form.locality.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.locality.label }}
+                            </label>
+                            {{ form.locality }}
+                            {% for error in form.locality.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-12">
+                            <label for="{{ form.full_address.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.full_address.label }}
+                            </label>
+                            {{ form.full_address }}
+                            <div class="form-text">
+                                For privacy, only city and locality are shown publicly to workers on Available Jobs.
+                            </div>
+                            {% for error in form.full_address.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4 border-subtle">
+
+                    <!-- Budget & Schedule -->
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-calendar-check text-primary me-2"></i>Budget &amp; Schedule
+                    </h2>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label for="{{ form.estimated_budget.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.estimated_budget.label }}
+                            </label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-end-0 text-muted">&#8377;</span>
+                                {{ form.estimated_budget }}
+                            </div>
+                            <div class="form-text">Leave blank if you are unsure of the budget.</div>
+                            {% for error in form.estimated_budget.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="{{ form.preferred_completion_date.id_for_label }}" class="form-label fw-semibold">
+                                {{ form.preferred_completion_date.label }}
+                            </label>
+                            {{ form.preferred_completion_date }}
+                            {% for error in form.preferred_completion_date.errors %}
+                                <div class="invalid-feedback d-block">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4 border-subtle">
+
+                    <!-- Reference Images -->
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-camera text-primary me-2"></i>Reference Photographs
+                    </h2>
+                    <div class="mb-4">
+                        <label for="{{ form.reference_images.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.reference_images.label }}
+                            <span class="text-muted fw-normal small">(optional)</span>
+                        </label>
+                        {{ form.reference_images }}
+                        <div class="form-text">
+                            Upload photos of the area or work needed (up to 10 images, max 5 MB each, JPG/JPEG/PNG/WEBP).
+                        </div>
+                        {% for error in form.reference_images.errors %}
+                            <div class="invalid-feedback d-block">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 justify-content-end pt-2">
+                        {% if is_edit %}
+                            <a href="{% url 'services:request_detail' service_request.pk %}" class="btn btn-outline-secondary karmiq-subtle-btn">
+                                Cancel
+                            </a>
+                            <button type="submit" class="btn btn-primary btn-karmiq-primary">
+                                <i class="bi bi-check2 me-1"></i>Save Changes
+                            </button>
+                        {% else %}
+                            <a href="{% url 'services:request_list' %}" class="btn btn-outline-secondary karmiq-subtle-btn">
+                                Cancel
+                            </a>
+                            <button type="submit" class="btn btn-primary btn-karmiq-primary">
+                                <i class="bi bi-send me-1"></i>Post Service Request
+                            </button>
+                        {% endif %}
+                    </div>
+                </form>
+
+                {% if is_edit and reference_images %}
+                <div class="dashboard-card">
+                    <h2 class="dashboard-card-title mb-3">
+                        <i class="bi bi-collection text-primary me-2"></i>Current Reference Photographs
+                    </h2>
+                    <div class="row row-cols-2 row-cols-md-4 g-3">
+                        {% for img in reference_images %}
+                        <div class="col">
+                            <div class="gallery-manage-item">
+                                <img src="{{ img.image.url }}" alt="Reference photo" class="gallery-manage-img">
+                                <form method="post" action="{% url 'services:request_image_delete' service_request.pk img.pk %}" class="mt-2">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100 karmiq-subtle-btn">
+                                        <i class="bi bi-trash3 me-1"></i>Remove
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

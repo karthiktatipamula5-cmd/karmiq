@@ -88,6 +88,52 @@
                 </div>
             </div>
         </div>
+
+        <!-- My Service Requests Card -->
+        <div class="dashboard-card mt-4">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3 mb-3">
+                <div>
+                    <h2 class="dashboard-card-title mb-1">
+                        <i class="bi bi-clipboard-check text-primary me-2"></i>My Service Requests
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        You have <strong>{{ request_stats.total }}</strong> total request{{ request_stats.total|pluralize }}
+                        ({{ request_stats.open }} open).
+                    </p>
+                </div>
+                <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                    <a href="{% url 'services:request_list' %}" class="btn btn-outline-primary btn-karmiq-outline btn-sm">
+                        View All Requests
+                    </a>
+                    <a href="{% url 'services:request_create' %}" class="btn btn-primary btn-karmiq-primary btn-sm">
+                        <i class="bi bi-plus-lg me-1"></i>Post a Service Request
+                    </a>
+                </div>
+            </div>
+
+            {% if recent_requests %}
+            <div class="row row-cols-1 row-cols-md-3 g-3">
+                {% for req in recent_requests %}
+                <div class="col">
+                    <a href="{% url 'services:request_detail' req.pk %}" class="mini-info-card d-block h-100 text-decoration-none">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <span class="info-chip info-chip-xs">{{ req.get_profession_required_display }}</span>
+                            <span class="request-status-pill {{ req.status_style }}">{{ req.get_status_display }}</span>
+                        </div>
+                        <h3 class="mini-info-title text-truncate mb-1">{{ req.title }}</h3>
+                        <p class="mini-info-text mb-0">
+                            <i class="bi bi-geo-alt me-1"></i>{{ req.locality }}, {{ req.city }}
+                        </p>
+                    </a>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="small text-muted mb-0">
+                No requests posted yet. Click <strong>Post a Service Request</strong> to describe a job you need done.
+            </p>
+            {% endif %}
+        </div>
     </div>
 </section>
 {% endblock %}
