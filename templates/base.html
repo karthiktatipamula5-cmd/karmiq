@@ -249,8 +249,10 @@
                         <a href="{% url 'workers:list' %}" class="footer-link">Find Workers</a>
                         <a href="{% url 'services:home' %}#services" class="footer-link">Services</a>
                         <a href="{% url 'services:home' %}#how-it-works" class="footer-link">How It Works</a>
+                        {% if not user.is_authenticated %}
                         <a href="{% url 'accounts:login' %}" class="footer-link">Login</a>
                         <a href="{% url 'accounts:register' %}" class="footer-link">Register</a>
+                        {% endif %}
                     </div>
                 </div>
             </div>
